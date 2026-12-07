@@ -1,0 +1,183 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+  Inject,
+} from '@nestjs/common';
+import { createHash, randomUUID } from 'node:crypto';
+import type { Pool } from 'pg';
+import { DATABASE_POOL } from '../infrastructure/database/database.constants';
+import { MediaStorageService } from './media-storage.service';
+
+export interface MediaAssetRecord {
+  id: string;
+  content_item_id: string;
+  position: number;
+  mime_type: string;
+  width: number;
+  height: number;
+  byte_size: string;
+  checksum_sha256: string;
+  storage_driver: 'local' | 'r2';
+  storage_key: string;
+  status: string;
+}
+
+export interface ImageMetadata {
+  mimeType: 'image/png' | 'image/jpeg';
+  width: number;
+  height: number;
+  extension: 'png' | 'jpg';
+}
+
+export function inspectImage(buffer: Buffer): ImageMetadata {
+  if (buffer.length < 24) throw new BadRequestException('Image file is truncated');
+  const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  if (buffer.subarray(0, 8).equals(pngSignature)) {
+    const width = buffer.readUInt32BE(16);
+    const height = buffer.readUInt32BE(20);
+    if (!width || !height || width > 10_000 || height > 10_000) {
+      throw new BadRequestException('PNG dimensions are invalid or exceed 10000 pixels');
+    }
+    return { mimeType: 'image/png', width, height, extension: 'png' };
+  }
+
+  if (buffer[0] === 0xff && buffer[1] === 0xd8) {
+    let offset = 2;
+    while (offset + 9 < buffer.length) {
+      if (buffer[offset] !== 0xff) {
+        offset += 1;
+        continue;
+      }
+      const marker = buffer[offset + 1];
+      const length = buffer.readUInt16BE(offset + 2);
+      if (length < 2 || offset + 2 + length > buffer.length) break;
+      if ([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf].includes(marker)) {
+        const height = buffer.readUInt16BE(offset + 5);
+        const width = buffer.readUInt16BE(offset + 7);
+        if (!width || !height || width > 10_000 || height > 10_000) {
+          throw new BadRequestException('JPEG dimensions are invalid or exceed 10000 pixels');
+        }
+        return { mimeType: 'image/jpeg', width, height, extension: 'jpg' };
+      }
+      offset += 2 + length;
+    }
+  }
+  throw new BadRequestException('Only PNG and JPEG image files are supported');
+}
+
+@Injectable()
+export class MediaService {
+  constructor(
+    @Inject(DATABASE_POOL) private readonly database: Pool,
+    private readonly storage: MediaStorageService,
+  ) {}
+
+  async addSlide(contentId: string, position: number, base64: string) {
+    if (!Number.isInteger(position) || position < 0 || position > 49) {
+      throw new BadRequestException('Slide position must be an integer between 0 and 49');
+    }
+    if (typeof base64 !== 'string' || base64.length > 21_000_000) {
+      throw new BadRequestException('Image payload is invalid or too large');
+    }
+    const bytes = Buffer.from(base64, 'base64');
+    if (!bytes.length || bytes.length > 15 * 1024 * 1024) {
+      throw new BadRequestException('Images must be smaller than 15 MB');
+    }
+    const metadata = inspectImage(bytes);
+    const content = await this.database.query<{ id: string }>(
+      'SELECT id FROM content_items WHERE id = $1',
+      [contentId],
+    );
+    if (!content.rows[0]) throw new NotFoundException('Content item was not found');
+
+    const existing = await this.database.query<{ id: string }>(
+      'SELECT id FROM media_assets WHERE content_item_id = $1 AND position = $2',
+      [contentId, position],
+    );
+    if (existing.rows[0]) throw new BadRequestException('A slide already exists at this position');
+
+    const key = contentId + '/' + randomUUID() + '.' + metadata.extension;
+    const stored = await this.storage.put(key, bytes, metadata.mimeType);
+    const checksum = createHash('sha256').update(bytes).digest('hex');
+    try {
+      const inserted = await this.database.query<MediaAssetRecord>(
+        'INSERT INTO media_assets (content_item_id, position, mime_type, width, height, byte_size, checksum_sha256, storage_driver, storage_key) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, content_item_id, position, mime_type, width, height, byte_size, checksum_sha256, storage_driver, storage_key, status',
+        [contentId, position, metadata.mimeType, metadata.width, metadata.height, bytes.length, checksum, stored.driver, stored.key],
+      );
+      const asset = inserted.rows[0];
+      if (!asset) throw new Error('Unable to register uploaded media');
+      return {
+        id: asset.id,
+        position: asset.position,
+        mimeType: asset.mime_type,
+        width: asset.width,
+        height: asset.height,
+        byteSize: Number(asset.byte_size),
+        checksumSha256: asset.checksum_sha256,
+        publicUrl: await this.storage.publicUrl(asset.id, asset.storage_key, asset.storage_driver),
+      };
+    } catch (error) {
+      await this.storage.remove(stored.key, stored.driver).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async listSlides(contentId: string) {
+    const result = await this.database.query<MediaAssetRecord>(
+      'SELECT id, content_item_id, position, mime_type, width, height, byte_size, checksum_sha256, storage_driver, storage_key, status FROM media_assets WHERE content_item_id = $1 ORDER BY position ASC',
+      [contentId],
+    );
+    return Promise.all(result.rows.map(async (asset) => ({
+      id: asset.id,
+      position: asset.position,
+      mimeType: asset.mime_type,
+      width: asset.width,
+      height: asset.height,
+      byteSize: Number(asset.byte_size),
+      checksumSha256: asset.checksum_sha256,
+      status: asset.status,
+      publicUrl: await this.storage.publicUrl(asset.id, asset.storage_key, asset.storage_driver),
+    })));
+  }
+
+  async removeSlide(assetId: string): Promise<void> {
+    const result = await this.database.query<MediaAssetRecord>(
+      "UPDATE media_assets SET status = 'deleting' WHERE id = $1 RETURNING id, content_item_id, position, mime_type, width, height, byte_size, checksum_sha256, storage_driver, storage_key, status",
+      [assetId],
+    );
+    const asset = result.rows[0];
+    if (!asset) throw new NotFoundException('Media asset was not found');
+    await this.storage.remove(asset.storage_key, asset.storage_driver);
+    await this.database.query('DELETE FROM media_assets WHERE id = $1', [assetId]);
+  }
+
+  async getPublicAsset(assetId: string, expires: number, signature: string) {
+    if (!this.storage.verifyLocalUrl(assetId, expires, signature)) {
+      throw new NotFoundException('Media URL is invalid or expired');
+    }
+    const result = await this.database.query<MediaAssetRecord>(
+      "SELECT id, content_item_id, position, mime_type, width, height, byte_size, checksum_sha256, storage_driver, storage_key, status FROM media_assets WHERE id = $1 AND status = 'ready'",
+      [assetId],
+    );
+    const asset = result.rows[0];
+    if (!asset) throw new NotFoundException('Media asset was not found');
+    return { bytes: await this.storage.get(asset.storage_key, asset.storage_driver), mimeType: asset.mime_type };
+  }
+
+  async getPublicationSlides(contentId: string) {
+    const result = await this.database.query<MediaAssetRecord>(
+      "SELECT id, content_item_id, position, mime_type, width, height, byte_size, checksum_sha256, storage_driver, storage_key, status FROM media_assets WHERE content_item_id = $1 AND status = 'ready' ORDER BY position ASC",
+      [contentId],
+    );
+    return Promise.all(result.rows.map(async (asset) => ({
+      id: asset.id,
+      position: asset.position,
+      mimeType: asset.mime_type,
+      width: asset.width,
+      height: asset.height,
+      bytes: await this.storage.get(asset.storage_key, asset.storage_driver),
+      publicUrl: await this.storage.publicUrl(asset.id, asset.storage_key, asset.storage_driver),
+    })));
+  }
+}
