@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { readdir, readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { Pool } from 'pg';
+import type { PoolClient } from 'pg';
 
 const MIGRATION_LOCK_ID = 732_841_205;
 const MIGRATION_FILE_PATTERN = /^\d{4}_[a-z0-9_-]+\.sql$/i;
@@ -19,7 +20,7 @@ async function runMigrations(): Promise<void> {
     connectionTimeoutMillis: 5_000,
   });
 
-  let client: Awaited<ReturnType<Pool['connect']>> | undefined;
+  let client: PoolClient | undefined;
   let lockAcquired = false;
 
   try {
