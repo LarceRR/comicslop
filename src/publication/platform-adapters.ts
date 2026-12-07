@@ -341,11 +341,11 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
     return issues;
   }
 
-  async publish(request: PublicationRequest, accessToken?: string): Promise<PublicationResult> {
+  async publish(request: PublicationRequest, credentials?: PlatformCredentials): Promise<PublicationResult> {
     const accessToken = credentials?.accessToken;
     if (!accessToken) throw new PublicationAdapterError('Instagram access token is unavailable', 'needs_reauth');
     const accountId = credentials.externalId;
-    if (!accountId) throw new PublicationAdapterError('INSTAGRAM_ACCOUNT_ID is not configured', 'permanent');
+    if (!accountId) throw new PublicationAdapterError('Connected Instagram account ID is missing', 'permanent');
     const baseUrl = 'https://graph.instagram.com/' +
       this.config.get<string>('META_GRAPH_API_VERSION', 'v27.0');
     const orderedMedia = request.media.slice().sort((a, b) => a.position - b.position);
