@@ -84,7 +84,7 @@ function isRetryableGenerationFailure(error: unknown): boolean {
   return error.name === 'AbortError' ||
     error.name === 'TimeoutError' ||
     error.name === 'TypeError' ||
-    /fetch failed|network|socket|econnreset|etimedout|timed out|http 429|http 5\\d\\d/.test(message);
+    /fetch failed|network|socket|econnreset|etimedout|timed out|http 429|http 5\d\d/.test(message);
 }
 
 function safeErrorMessage(error: unknown): string {
@@ -131,6 +131,9 @@ export class ProductionService {
         [idempotencyKey],
       );
       if (existing.rows[0]) {
+        if (existing.rows[0].brief !== brief.trim()) {
+          throw new ConflictException('Idempotency-Key was already used with a different comic brief');
+        }
         await client.query('COMMIT');
         return { skipped: false, reused: true, run: this.serializeRun(existing.rows[0]) };
       }

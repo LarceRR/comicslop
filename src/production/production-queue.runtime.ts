@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Worker, type Job } from 'bullmq';
 import type Redis from 'ioredis';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { DATABASE_POOL } from '../infrastructure/database/database.constants';
 import { COMIC_QUEUE, COMIC_QUEUE_NAME } from '../infrastructure/queue/queue.constants';
 import type { Queue } from 'bullmq';
@@ -82,8 +82,9 @@ export class ProductionQueueRuntime implements OnModuleInit, OnModuleDestroy {
   async recoverStaleGenerationRuns(): Promise<void> {
     if (this.recoveryRunning) return;
     this.recoveryRunning = true;
-    const client = await this.database.connect();
+    let client: PoolClient | undefined;
     try {
+      client = await this.database.connect();
       await client.query('BEGIN');
       const stale = await client.query<{ id: string }>(
         "SELECT id FROM generation_runs WHERE status = 'running' AND updated_at < now() - interval '60 minutes' ORDER BY updated_at LIMIT 25 FOR UPDATE SKIP LOCKED",
@@ -104,10 +105,10 @@ export class ProductionQueueRuntime implements OnModuleInit, OnModuleDestroy {
       }
       await client.query('COMMIT');
     } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
+      await client?.query('ROLLBACK').catch(() => undefined);
       throw error;
     } finally {
-      client.release();
+      client?.release();
       this.recoveryRunning = false;
     }
   }
