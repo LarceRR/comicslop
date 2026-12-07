@@ -190,6 +190,7 @@ export class MediaService {
       mimeType: asset.mime_type,
       width: asset.width,
       height: asset.height,
+      byteSize: Number(asset.byte_size),
       bytes: await this.storage.get(asset.storage_key, asset.storage_driver),
       publicUrl: await this.storage.publicUrl(asset.id, asset.storage_key, asset.storage_driver),
     })));
