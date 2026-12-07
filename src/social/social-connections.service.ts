@@ -190,7 +190,7 @@ export class SocialConnectionsService {
     );
     const connection = result.rows[0];
     if (!connection || connection.status !== 'connected') {
-      throw new ServiceUnavailableException('The ' + provider + ' destination is not connected');
+      throw new UnauthorizedException('The ' + provider + ' destination is not connected; reconnect it before publishing');
     }
     let credentials = decryptJson<SocialCredentials>(
       connection.encrypted_credentials, this.config.get<string>('TOKEN_ENCRYPTION_KEY'),

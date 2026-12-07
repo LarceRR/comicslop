@@ -78,7 +78,7 @@ function allowedTransition(from: DeliveryStatus, to: DeliveryStatus): boolean {
     published: [],
     failed: ['queued', 'cancelled'],
     needs_reauth: ['queued', 'cancelled'],
-    unknown: [],
+    unknown: ['published', 'queued'],
     cancelled: [],
   };
   return transitions[from].includes(to);
@@ -157,7 +157,7 @@ export class PublicationService {
         }
       }
       await client.query(
-        "UPDATE distributions SET status = CASE WHEN $2::integer = 2 THEN 'queued' ELSE 'awaiting_destinations' END, updated_at = now() WHERE id = $1",
+        "UPDATE distributions SET status = CASE WHEN $2::integer > 0 THEN 'queued' ELSE 'awaiting_destinations' END, updated_at = now() WHERE id = $1",
         [distribution.id, connections.size],
       );
       await client.query('COMMIT');
@@ -340,6 +340,114 @@ export class PublicationService {
     await this.enqueueDelivery(current.id);
     await this.refreshDistributionStatus(current.distribution_id);
     return this.getDelivery(current.id);
+  }
+
+
+  async reconcileDelivery(
+    deliveryId: string,
+    input: {
+      outcome?: 'published' | 'not_published';
+      externalPostId?: string;
+      permalink?: string;
+      note?: string;
+    },
+  ) {
+    if (input.outcome !== 'published' && input.outcome !== 'not_published') {
+      throw new ConflictException('Outcome must be published or not_published');
+    }
+    const note = typeof input.note === 'string' ? input.note.trim().slice(0, 500) : '';
+    if (input.outcome === 'published' && (
+      typeof input.externalPostId !== 'string' ||
+      input.externalPostId.trim().length < 1 ||
+      input.externalPostId.length > 200
+    )) {
+      throw new ConflictException('A provider post ID is required to confirm a published result');
+    }
+    if (input.permalink) {
+      let url: URL;
+      try {
+        url = new URL(input.permalink);
+      } catch {
+        throw new ConflictException('Permalink must be a valid HTTPS URL');
+      }
+      if (url.protocol !== 'https:' || url.username || url.password) {
+        throw new ConflictException('Permalink must be a valid HTTPS URL without embedded credentials');
+      }
+    }
+
+    const client = await this.database.connect();
+    let distributionId: string | undefined;
+    try {
+      await client.query('BEGIN');
+      const status = input.outcome === 'published' ? 'published' : 'queued';
+      const updated = await client.query<{ distribution_id: string }>(
+        'UPDATE publication_deliveries SET status = $2, external_post_id = CASE WHEN $2 = \\'published\\' THEN $3 ELSE external_post_id END, permalink = CASE WHEN $4::boolean THEN $5 ELSE permalink END, published_at = CASE WHEN $2 = \\'published\\' THEN now() ELSE NULL END, last_error = NULL, next_retry_at = NULL, provider_metadata = provider_metadata || $6::jsonb, updated_at = now() WHERE id = $1 AND status = \\'unknown\\' RETURNING distribution_id',
+        [
+          deliveryId,
+          status,
+          input.externalPostId?.trim() ?? null,
+          input.permalink !== undefined,
+          input.permalink ?? null,
+          JSON.stringify({
+            manualReconciliation: {
+              outcome: input.outcome,
+              note,
+              reconciledAt: new Date().toISOString(),
+            },
+          }),
+        ],
+      );
+      distributionId = updated.rows[0]?.distribution_id;
+      if (!distributionId) {
+        const exists = await client.query<{ status: string }>(
+          'SELECT status FROM publication_deliveries WHERE id = $1',
+          [deliveryId],
+        );
+        if (!exists.rows[0]) throw new NotFoundException('Publication delivery was not found');
+        throw new ConflictException('Only a delivery with an ambiguous result can be reconciled');
+      }
+
+      await client.query(
+        'UPDATE publication_attempts SET status = $2, provider_message = $3, metadata = metadata || $4::jsonb, finished_at = COALESCE(finished_at, now()) WHERE delivery_id = $1 AND attempt_number = (SELECT MAX(attempt_number) FROM publication_attempts WHERE delivery_id = $1)',
+        [
+          deliveryId,
+          input.outcome === 'published' ? 'succeeded' : 'permanent_error',
+          input.outcome === 'published'
+            ? 'Owner confirmed the post exists on the provider.'
+            : 'Owner confirmed the provider did not publish the post.',
+          JSON.stringify({ manualReconciliation: true, note }),
+        ],
+      );
+      if (input.outcome === 'not_published') {
+        await client.query(
+          "INSERT INTO job_outbox (event_type, aggregate_id, payload) VALUES ('publication.delivery', $1, $2::jsonb)",
+          [deliveryId, JSON.stringify({ deliveryId } satisfies OutboxPayload)],
+        );
+      }
+      await client.query(
+        'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1, $2, $3, $4::jsonb)',
+        [
+          'publication.reconciled',
+          'publication_delivery',
+          deliveryId,
+          JSON.stringify({
+            outcome: input.outcome,
+            externalPostId: input.externalPostId ?? null,
+            permalink: input.permalink ?? null,
+            note,
+          }),
+        ],
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    await this.refreshDistributionStatus(distributionId);
+    return this.getDelivery(deliveryId);
   }
 
   async cancelDelivery(deliveryId: string) {

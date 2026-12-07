@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   Inject,
@@ -38,6 +39,19 @@ export class PublicationController {
   @Post('deliveries/:id/retry')
   retry(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.publication.retryDelivery(id);
+  }
+
+  @Post('deliveries/:id/reconcile')
+  reconcile(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() body: {
+      outcome?: 'published' | 'not_published';
+      externalPostId?: string;
+      permalink?: string;
+      note?: string;
+    },
+  ) {
+    return this.publication.reconcileDelivery(id, body);
   }
 
   @Post('deliveries/:id/cancel')
