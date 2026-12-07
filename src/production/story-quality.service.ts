@@ -74,6 +74,7 @@ export class StoryQualityService {
       }
       if (index > 0) {
         const previous = panels[index - 1];
+        if (!previous) return;
         const changedLocation = previous.location !== panel.location;
         const changedTime = previous.time !== panel.time;
         if ((changedLocation || changedTime) && panel.transition.trim().length < 12) {

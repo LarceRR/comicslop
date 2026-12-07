@@ -2,7 +2,6 @@ import {
   BadRequestException,
   Inject,
   Injectable,
-  TooManyRequestsException,
 } from '@nestjs/common';
 import type { OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -63,11 +62,12 @@ export function getZonedClock(date: Date, timezone: string): ZonedClock {
   const day = values.get('day') ?? '';
   const hour = Number(values.get('hour'));
   const minute = Number(values.get('minute'));
-  const weekday = WEEKDAY_NUMBERS[values.get('weekday') ?? ''];
-  if (!year || !month || !day || !Number.isInteger(weekday) ||
+  const weekdayValue = WEEKDAY_NUMBERS[values.get('weekday') ?? ''];
+  if (!year || !month || !day || weekdayValue === undefined || !Number.isInteger(weekdayValue) ||
       !Number.isInteger(hour) || !Number.isInteger(minute)) {
     throw new BadRequestException('Unable to resolve the requested IANA timezone');
   }
+  const weekday = weekdayValue;
   return {
     date: year + '-' + month + '-' + day,
     weekday,

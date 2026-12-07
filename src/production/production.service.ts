@@ -4,7 +4,8 @@ import {
   Inject,
   Injectable,
   NotFoundException,
-  TooManyRequestsException,
+  HttpException,
+  HttpStatus,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Pool, PoolClient } from 'pg';
@@ -123,12 +124,12 @@ export class ProductionService {
       );
       const used = Number(count.rows[0]?.used ?? 0);
       if (used >= settings.daily_quota) {
-        throw new TooManyRequestsException({
+        throw new HttpException({
           message: 'Daily comic generation quota reached',
           quotaDate,
           quota: settings.daily_quota,
           used,
-        });
+        }, HttpStatus.TOO_MANY_REQUESTS);
       }
 
       const inserted = await client.query<GenerationRunRow>(
