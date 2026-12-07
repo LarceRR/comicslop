@@ -11,6 +11,7 @@ import { ConfigService } from '@nestjs/config';
 import type { Pool, PoolClient } from 'pg';
 import { DATABASE_POOL } from '../infrastructure/database/database.constants';
 import { MediaService } from '../media/media.service';
+import { PublicationService } from '../publication/publication.service';
 import { comicStorySchema } from './story.schema';
 import {
   IMAGE_GENERATION_PROVIDER,
@@ -85,6 +86,7 @@ export class ProductionService {
     @Inject(TEXT_GENERATION_PROVIDER) private readonly textProvider: TextGenerationProvider,
     @Inject(IMAGE_GENERATION_PROVIDER) private readonly imageProvider: ImageGenerationProvider,
     @Inject(MediaService) private readonly media: MediaService,
+    @Inject(PublicationService) private readonly publication: PublicationService,
     @Inject(StoryQualityService) private readonly quality: StoryQualityService,
     @Inject(ConfigService) private readonly config: ConfigService,
   ) {}
@@ -342,6 +344,13 @@ export class ProductionService {
       await this.database.query(
         "UPDATE content_items SET status = 'ready', quality_report = $2::jsonb, updated_at = now() WHERE id = $1",
         [contentId, JSON.stringify({ diagnostics: finalDiagnostics, visual: visualReport })],
+      );
+      await this.runStage(
+        run.id,
+        'distribution',
+        'internal',
+        { contentId },
+        () => this.publication.createForContent(contentId),
       );
       await this.database.query(
         "UPDATE generation_runs SET status = 'ready', current_stage = 'completed', story = $2::jsonb, diagnostics = $3::jsonb, completed_at = now(), updated_at = now(), error_message = NULL WHERE id = $1",

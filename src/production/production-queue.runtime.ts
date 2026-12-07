@@ -8,12 +8,13 @@ import { COMIC_QUEUE, COMIC_QUEUE_NAME } from '../infrastructure/queue/queue.con
 import type { Queue } from 'bullmq';
 import { REDIS_CLIENT } from '../infrastructure/redis/redis.constants';
 import { ProductionService } from './production.service';
+import { PublicationService } from '../publication/publication.service';
 
 interface OutboxRow {
   id: string;
   event_type: string;
   aggregate_id: string;
-  payload: { runId?: string };
+  payload: { runId?: string; deliveryId?: string };
 }
 
 @Injectable()
@@ -27,6 +28,7 @@ export class ProductionQueueRuntime implements OnModuleInit, OnModuleDestroy {
     @Inject(COMIC_QUEUE) private readonly queue: Queue,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     @Inject(ProductionService) private readonly production: ProductionService,
+    @Inject(PublicationService) private readonly publication: PublicationService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -40,6 +42,12 @@ export class ProductionQueueRuntime implements OnModuleInit, OnModuleDestroy {
           await this.production.processRun(data.runId);
           return;
         }
+        if (job.name === 'publish-delivery') {
+          const data = job.data as { deliveryId?: string };
+          if (!data.deliveryId) throw new Error('Publication queue job is missing deliveryId');
+          await this.publication.processDelivery(data.deliveryId);
+          return;
+        }
         throw new Error('Unsupported comicslop queue job: ' + job.name);
       },
       { connection, concurrency: 2 },
@@ -51,7 +59,10 @@ export class ProductionQueueRuntime implements OnModuleInit, OnModuleDestroy {
       );
     });
     this.dispatcherTimer = setInterval(() => {
-      void this.dispatchPending().catch(() => undefined);
+      void Promise.all([
+        this.dispatchPending(),
+        this.publication.requeueDueRetries(),
+      ]).catch(() => undefined);
     }, 1_000);
     this.dispatcherTimer.unref();
     await this.dispatchPending();
@@ -90,14 +101,21 @@ export class ProductionQueueRuntime implements OnModuleInit, OnModuleDestroy {
 
       for (const row of rows) {
         try {
-          if (row.event_type !== 'generation.run' || !row.payload.runId) {
+          if (row.event_type === 'generation.run' && row.payload.runId) {
+            await this.queue.add(
+              'generate-comic',
+              { runId: row.payload.runId },
+              { jobId: 'outbox-' + row.id, attempts: 1 },
+            );
+          } else if (row.event_type === 'publication.delivery' && row.payload.deliveryId) {
+            await this.queue.add(
+              'publish-delivery',
+              { deliveryId: row.payload.deliveryId },
+              { jobId: 'outbox-' + row.id, attempts: 1 },
+            );
+          } else {
             throw new Error('Unknown or invalid outbox event');
           }
-          await this.queue.add(
-            'generate-comic',
-            { runId: row.payload.runId },
-            { jobId: 'outbox-' + row.id, attempts: 1 },
-          );
           await this.database.query(
             'UPDATE job_outbox SET dispatched_at = now(), locked_until = NULL, last_error = NULL WHERE id = $1',
             [row.id],
