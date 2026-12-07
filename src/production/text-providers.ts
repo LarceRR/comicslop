@@ -187,7 +187,7 @@ const MOCK_PNG = Buffer.from(
 
 @Injectable()
 export class MockImageGenerationProvider implements ImageGenerationProvider {
-  async generateImage(_prompt: string): Promise<GeneratedImage> {
+  async generateImage(): Promise<GeneratedImage> {
     return { bytes: MOCK_PNG, mimeType: 'image/png' };
   }
 }

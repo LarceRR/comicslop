@@ -2,10 +2,9 @@ import {
   BadRequestException,
   Inject,
   Injectable,
-  OnModuleDestroy,
-  OnModuleInit,
   TooManyRequestsException,
 } from '@nestjs/common';
+import type { OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Pool } from 'pg';
 import { DATABASE_POOL } from '../infrastructure/database/database.constants';

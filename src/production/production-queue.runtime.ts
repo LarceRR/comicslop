@@ -76,7 +76,7 @@ export class ProductionQueueRuntime implements OnModuleInit, OnModuleDestroy {
         rows = selected.rows;
         for (const row of rows) {
           await client.query(
-            'UPDATE job_outbox SET locked_until = now() + interval \\'1 minute\\', attempts = attempts + 1 WHERE id = $1',
+            "UPDATE job_outbox SET locked_until = now() + interval '1 minute', attempts = attempts + 1 WHERE id = $1",
             [row.id],
           );
         }

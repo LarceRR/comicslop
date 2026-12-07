@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { comicStorySchema, reviewDiagnosticsSchema } from './story.schema';
+import type { comicStorySchema, reviewDiagnosticsSchema } from './story.schema';
 
 export type ComicStory = z.infer<typeof comicStorySchema>;
 export type ReviewDiagnostic = z.infer<typeof reviewDiagnosticsSchema>[number];
