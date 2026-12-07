@@ -1,0 +1,134 @@
+import {
+  InstagramPublicationAdapter,
+  MockInstagramPublicationAdapter,
+  VkPublicationAdapter,
+} from './platform-adapters';
+import type { PublicationRequest } from './publication.types';
+
+function response(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function request(mediaCount = 1): PublicationRequest {
+  return {
+    deliveryId: 'delivery-1',
+    distributionId: 'distribution-1',
+    contentItemId: 'content-1',
+    idempotencyKey: 'comicslop:distribution-1:vk',
+    title: 'A short comic',
+    caption: 'An original comic post',
+    media: Array.from({ length: mediaCount }, (_, index) => ({
+      id: 'asset-' + String(index + 1),
+      position: index,
+      mimeType: 'image/png',
+      width: 1080,
+      height: 1080,
+      byteSize: 64,
+      publicUrl: 'https://media.example.test/slide-' + String(index + 1) + '.png',
+      bytes: Buffer.from('fixture-image-' + String(index + 1)),
+    })),
+  };
+}
+
+describe('platform publication adapters', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('uploads ordered slides and sends one VK community post with a stable GUID', async () => {
+    const fetchMock = jest.spyOn(global, 'fetch');
+    fetchMock
+      .mockResolvedValueOnce(response({ response: { upload_url: 'https://upload.vk.test/photos' } }))
+      .mockResolvedValueOnce(response({ server: 7, photo: 'uploaded-photo', hash: 'upload-hash' }))
+      .mockResolvedValueOnce(response({ response: [{ id: 501, owner_id: -1234, access_key: 'secret-key' }] }))
+      .mockResolvedValueOnce(response({ response: { post_id: 902 } }));
+
+    const adapter = new VkPublicationAdapter({
+      get: (key: string) => key === 'VK_API_VERSION' ? '5.199' : undefined,
+    } as never);
+    const result = await adapter.publish(request(), {
+      accessToken: 'owner-user-token',
+      externalId: '1234',
+    });
+
+    expect(result.externalPostId).toBe('902');
+    expect(result.permalink).toBe('https://vk.com/wall-1234_902');
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+
+    const wallCall = fetchMock.mock.calls[3];
+    expect(String(wallCall[0])).toContain('/method/wall.post');
+    const wallBody = wallCall[1]?.body as URLSearchParams;
+    expect(wallBody.get('owner_id')).toBe('-1234');
+    expect(wallBody.get('from_group')).toBe('1');
+    expect(wallBody.get('guid')).toBe('comicslop:distribution-1:vk');
+    expect(wallBody.get('attachments')).toBe('photo-1234_501_secret-key');
+  });
+
+  it('marks a VK wall timeout as ambiguous instead of retryable', async () => {
+    const fetchMock = jest.spyOn(global, 'fetch');
+    fetchMock
+      .mockResolvedValueOnce(response({ response: { upload_url: 'https://upload.vk.test/photos' } }))
+      .mockResolvedValueOnce(response({ server: 7, photo: 'uploaded-photo', hash: 'upload-hash' }))
+      .mockResolvedValueOnce(response({ response: [{ id: 501, owner_id: -1234 }] }))
+      .mockRejectedValueOnce(new Error('socket closed after request submission'));
+
+    const adapter = new VkPublicationAdapter({
+      get: () => '5.199',
+    } as never);
+
+    await expect(adapter.publish(request(), {
+      accessToken: 'owner-user-token',
+      externalId: '1234',
+    })).rejects.toMatchObject({ kind: 'ambiguous', providerCode: 'wall_post_timeout' });
+  });
+
+  it('validates Instagram public media URLs and supported aspect ratios', () => {
+    const adapter = new InstagramPublicationAdapter({
+      get: () => 'v27.0',
+    } as never);
+    const invalid = request();
+    invalid.media[0] = {
+      ...invalid.media[0]!,
+      publicUrl: 'http://localhost/private.png',
+      width: 3000,
+      height: 500,
+    };
+    const errors = adapter.validate(invalid);
+    expect(errors.some((item) => item.includes('HTTPS'))).toBe(true);
+    expect(errors.some((item) => item.includes('aspect ratio'))).toBe(true);
+  });
+
+  it('publishes against the account ID supplied by the owner OAuth connection', async () => {
+    const fetchMock = jest.spyOn(global, 'fetch');
+    fetchMock
+      .mockResolvedValueOnce(response({ id: 'container-1' }))
+      .mockResolvedValueOnce(response({ status_code: 'FINISHED', status: 'Finished' }))
+      .mockResolvedValueOnce(response({ id: 'instagram-post-1', permalink: 'https://instagram.test/p/post-1' }));
+
+    jest.spyOn(global, 'setTimeout').mockImplementation(((callback: TimerHandler) => {
+      if (typeof callback === 'function') callback();
+      return 0 as unknown as ReturnType<typeof setTimeout>;
+    }) as typeof setTimeout);
+
+    const adapter = new InstagramPublicationAdapter({
+      get: (key: string) => key === 'META_GRAPH_API_VERSION' ? 'v27.0' : undefined,
+    } as never);
+    const result = await adapter.publish(request(), {
+      accessToken: 'instagram-owner-token',
+      externalId: '17841400000000000',
+    });
+
+    expect(result.externalPostId).toBe('instagram-post-1');
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/17841400000000000/media');
+    expect(String(fetchMock.mock.calls[2]?.[0])).toContain('/17841400000000000/media_publish');
+  });
+
+  it('keeps mock Instagram publishing independent from network access', async () => {
+    const adapter = new MockInstagramPublicationAdapter();
+    const result = await adapter.publish(request());
+    expect(result.externalPostId).toBe('mock-instagram-delivery-1');
+  });
+});
