@@ -1,0 +1,47 @@
+import {
+  Controller,
+  Get,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { OwnerSessionGuard } from '../owner/owner-session.guard';
+import { PublicationService } from './publication.service';
+
+@Controller('publications')
+@UseGuards(OwnerSessionGuard)
+export class PublicationController {
+  constructor(
+    @Inject(PublicationService)
+    private readonly publication: PublicationService,
+  ) {}
+
+  @Get('distributions')
+  list(@Query('limit') limit: string | undefined) {
+    const parsed = limit ? Number(limit) : 50;
+    return this.publication.listDistributions(Number.isFinite(parsed) ? parsed : 50);
+  }
+
+  @Get('distributions/:id')
+  get(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.publication.getDistribution(id);
+  }
+
+  @Get('deliveries/:id')
+  getDelivery(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.publication.getDelivery(id);
+  }
+
+  @Post('deliveries/:id/retry')
+  retry(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.publication.retryDelivery(id);
+  }
+
+  @Post('deliveries/:id/cancel')
+  cancel(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.publication.cancelDelivery(id);
+  }
+}

@@ -1,0 +1,534 @@
+import {
+  ConflictException,
+  HttpException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { Pool, PoolClient } from 'pg';
+import { DATABASE_POOL } from '../infrastructure/database/database.constants';
+import { MediaService } from '../media/media.service';
+import { SocialConnectionsService } from '../social/social-connections.service';
+import type { SocialProvider } from '../social/social-connections.service';
+import {
+  InstagramPublicationAdapter,
+  MockInstagramPublicationAdapter,
+  MockVkPublicationAdapter,
+  VkPublicationAdapter,
+} from './platform-adapters';
+import {
+  PublicationAdapterError,
+  type DeliveryStatus,
+  type PlatformPublicationAdapter,
+  type PublicationProvider,
+  type PublicationRequest,
+} from './publication.types';
+
+interface DistributionRow {
+  id: string;
+  content_item_id: string;
+  status: string;
+  created_at: Date;
+  updated_at: Date;
+}
+
+interface DeliveryRow {
+  id: string;
+  distribution_id: string;
+  provider: PublicationProvider;
+  status: DeliveryStatus;
+  idempotency_key: string;
+  retry_count: number;
+  next_retry_at: Date | null;
+  external_post_id: string | null;
+  permalink: string | null;
+  last_error: string | null;
+  published_at: Date | null;
+  created_at: Date;
+  updated_at: Date;
+}
+
+interface ContentRow {
+  id: string;
+  title: string;
+  caption: string;
+  story: unknown;
+  status: string;
+}
+
+interface OutboxPayload {
+  deliveryId: string;
+}
+
+const PROVIDERS: PublicationProvider[] = ['instagram', 'vk'];
+const MAX_AUTOMATIC_RETRIES = 5;
+
+function serializeDate(value: Date | string | null): string | null {
+  if (!value) return null;
+  return value instanceof Date ? value.toISOString() : value;
+}
+
+function allowedTransition(from: DeliveryStatus, to: DeliveryStatus): boolean {
+  const transitions: Record<DeliveryStatus, DeliveryStatus[]> = {
+    ready: ['queued', 'cancelled', 'needs_reauth'],
+    scheduled: ['queued', 'cancelled'],
+    queued: ['publishing', 'cancelled', 'needs_reauth'],
+    publishing: ['published', 'failed', 'needs_reauth', 'unknown'],
+    published: [],
+    failed: ['queued', 'cancelled'],
+    needs_reauth: ['queued', 'cancelled'],
+    unknown: [],
+    cancelled: [],
+  };
+  return transitions[from].includes(to);
+}
+
+@Injectable()
+export class PublicationService {
+  private dispatchLock = false;
+
+  constructor(
+    @Inject(DATABASE_POOL) private readonly database: Pool,
+    @Inject(MediaService) private readonly media: MediaService,
+    @Inject(SocialConnectionsService) private readonly social: SocialConnectionsService,
+    @Inject(ConfigService) private readonly config: ConfigService,
+    @Inject(MockVkPublicationAdapter) private readonly mockVk: MockVkPublicationAdapter,
+    @Inject(MockInstagramPublicationAdapter) private readonly mockInstagram: MockInstagramPublicationAdapter,
+    @Inject(VkPublicationAdapter) private readonly vk: VkPublicationAdapter,
+    @Inject(InstagramPublicationAdapter) private readonly instagram: InstagramPublicationAdapter,
+  ) {}
+
+  get mode(): 'mock' | 'live' {
+    return this.config.get<'mock' | 'live'>('SOCIAL_PROVIDER_MODE', 'mock');
+  }
+
+  async createForContent(contentId: string) {
+    const client = await this.database.connect();
+    try {
+      await client.query('BEGIN');
+      const contentResult = await client.query<ContentRow>(
+        'SELECT id, title, caption, story, status FROM content_items WHERE id = $1 FOR UPDATE',
+        [contentId],
+      );
+      const content = contentResult.rows[0];
+      if (!content) throw new NotFoundException('Content item was not found');
+      if (content.status !== 'ready') {
+        throw new ConflictException('Only a content item that passed production QA can be distributed');
+      }
+      const existing = await client.query<DistributionRow>(
+        'SELECT id, content_item_id, status, created_at, updated_at FROM distributions WHERE content_item_id = $1',
+        [contentId],
+      );
+      if (existing.rows[0]) {
+        await client.query('COMMIT');
+        return this.getDistribution(existing.rows[0].id);
+      }
+
+      const insertedDistribution = await client.query<DistributionRow>(
+        "INSERT INTO distributions (content_item_id, status) VALUES ($1, 'pending') RETURNING id, content_item_id, status, created_at, updated_at",
+        [contentId],
+      );
+      const distribution = insertedDistribution.rows[0];
+      if (!distribution) throw new Error('Unable to create distribution');
+
+      const connections = this.mode === 'live' ? await this.getConnectedProviders(client) : new Set(PROVIDERS);
+      for (const provider of PROVIDERS) {
+        const isConnected = connections.has(provider);
+        const status: DeliveryStatus = isConnected ? 'queued' : 'needs_reauth';
+        const idempotencyKey = 'comicslop:' + distribution.id + ':' + provider;
+        const inserted = await client.query<DeliveryRow>(
+          'INSERT INTO publication_deliveries (distribution_id, provider, connection_provider, status, idempotency_key, last_error) VALUES ($1, $2, $2, $3, $4, $5) RETURNING id, distribution_id, provider, status, idempotency_key, retry_count, next_retry_at, external_post_id, permalink, last_error, published_at, created_at, updated_at',
+          [
+            distribution.id,
+            provider,
+            status,
+            idempotencyKey,
+            isConnected ? null : 'Connect the owner ' + provider + ' destination before publishing.',
+          ],
+        );
+        const delivery = inserted.rows[0];
+        if (!delivery) throw new Error('Unable to create ' + provider + ' delivery');
+        if (isConnected) {
+          await client.query(
+            "INSERT INTO job_outbox (event_type, aggregate_id, payload) VALUES ('publication.delivery', $1, $2::jsonb)",
+            [delivery.id, JSON.stringify({ deliveryId: delivery.id } satisfies OutboxPayload)],
+          );
+        }
+      }
+      await client.query(
+        "UPDATE distributions SET status = CASE WHEN $2::integer = 2 THEN 'queued' ELSE 'awaiting_destinations' END, updated_at = now() WHERE id = $1",
+        [distribution.id, connections.size],
+      );
+      await client.query('COMMIT');
+      return this.getDistribution(distribution.id);
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async listDistributions(limit = 50) {
+    const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 100);
+    const result = await this.database.query<DistributionRow>(
+      'SELECT id, content_item_id, status, created_at, updated_at FROM distributions ORDER BY created_at DESC LIMIT $1',
+      [safeLimit],
+    );
+    return Promise.all(result.rows.map((row) => this.serializeDistribution(row)));
+  }
+
+  async getDistribution(distributionId: string) {
+    const result = await this.database.query<DistributionRow>(
+      'SELECT id, content_item_id, status, created_at, updated_at FROM distributions WHERE id = $1',
+      [distributionId],
+    );
+    const distribution = result.rows[0];
+    if (!distribution) throw new NotFoundException('Distribution was not found');
+    return this.serializeDistribution(distribution);
+  }
+
+  async getDelivery(deliveryId: string) {
+    const result = await this.database.query<DeliveryRow>(
+      'SELECT id, distribution_id, provider, status, idempotency_key, retry_count, next_retry_at, external_post_id, permalink, last_error, published_at, created_at, updated_at FROM publication_deliveries WHERE id = $1',
+      [deliveryId],
+    );
+    const delivery = result.rows[0];
+    if (!delivery) throw new NotFoundException('Publication delivery was not found');
+    return this.serializeDelivery(delivery);
+  }
+
+  async processDelivery(deliveryId: string): Promise<void> {
+    const claimed = await this.database.query<DeliveryRow>(
+      "UPDATE publication_deliveries SET status = 'publishing', updated_at = now() WHERE id = $1 AND status = 'queued' RETURNING id, distribution_id, provider, status, idempotency_key, retry_count, next_retry_at, external_post_id, permalink, last_error, published_at, created_at, updated_at",
+      [deliveryId],
+    );
+    const delivery = claimed.rows[0];
+    if (!delivery) return;
+
+    const attemptResult = await this.database.query<{ attempt_number: number }>(
+      'SELECT COALESCE(MAX(attempt_number), 0) + 1 AS attempt_number FROM publication_attempts WHERE delivery_id = $1',
+      [deliveryId],
+    );
+    const attemptNumber = Number(attemptResult.rows[0]?.attempt_number ?? 1);
+    const attempt = await this.database.query<{ id: string }>(
+      "INSERT INTO publication_attempts (delivery_id, attempt_number, status) VALUES ($1, $2, 'started') RETURNING id",
+      [deliveryId, attemptNumber],
+    );
+    const attemptId = attempt.rows[0]?.id;
+    if (!attemptId) throw new Error('Unable to record publication attempt');
+
+    try {
+      const contentResult = await this.database.query<ContentRow>(
+        'SELECT c.id, c.title, c.caption, c.story, c.status FROM content_items c JOIN distributions d ON d.content_item_id = c.id WHERE d.id = $1',
+        [delivery.distribution_id],
+      );
+      const content = contentResult.rows[0];
+      if (!content || content.status !== 'ready') {
+        throw new PublicationAdapterError('Content item is no longer ready for publication', 'permanent');
+      }
+
+      let slides: PublicationRequest['media'];
+      if (this.mode === 'mock') {
+        const summaries = await this.media.listSlides(content.id);
+        slides = summaries.map((slide) => ({
+          id: slide.id,
+          position: slide.position,
+          mimeType: slide.mimeType,
+          width: slide.width,
+          height: slide.height,
+          byteSize: slide.byteSize,
+          publicUrl: '',
+        }));
+      } else {
+        slides = await this.media.getPublicationSlides(content.id);
+      }
+      const request: PublicationRequest = {
+        deliveryId,
+        distributionId: delivery.distribution_id,
+        contentItemId: content.id,
+        idempotencyKey: delivery.idempotency_key,
+        title: content.title,
+        caption: content.caption,
+        media: slides,
+      };
+      const adapter = this.getAdapter(delivery.provider);
+      const validation = adapter.validate(request);
+      if (validation.length) {
+        throw new PublicationAdapterError(validation.join('; '), 'permanent', 'content_validation');
+      }
+
+      const credentials = this.mode === 'live'
+        ? await this.social.getCredentials(delivery.provider as SocialProvider)
+        : undefined;
+      const result = await adapter.publish(request, credentials?.accessToken);
+      await this.database.query(
+        "UPDATE publication_attempts SET status = 'succeeded', metadata = $2::jsonb, finished_at = now() WHERE id = $1",
+        [attemptId, JSON.stringify(result.metadata)],
+      );
+      const transitioned = await this.transitionDelivery(
+        delivery.id,
+        'published',
+        {
+          externalPostId: result.externalPostId,
+          permalink: result.permalink,
+          publishedAt: result.publishedAt,
+          error: null,
+          nextRetryAt: null,
+          metadata: result.metadata,
+        },
+      );
+      if (!transitioned) throw new ConflictException('Publication delivery changed state during provider request');
+    } catch (error) {
+      const failure = this.normalizeFailure(error);
+      const retryable = failure.kind === 'retryable' && attemptNumber <= MAX_AUTOMATIC_RETRIES;
+      const status: DeliveryStatus = failure.kind === 'ambiguous'
+        ? 'unknown'
+        : failure.kind === 'needs_reauth'
+          ? 'needs_reauth'
+          : 'failed';
+      const nextRetryAt = retryable
+        ? this.computeRetryAt(attemptNumber, failure.retryAfterSeconds)
+        : null;
+      await this.database.query(
+        'UPDATE publication_attempts SET status = $2, provider_code = $3, provider_message = $4, metadata = $5::jsonb, finished_at = now() WHERE id = $1',
+        [
+          attemptId,
+          failure.kind === 'ambiguous' ? 'ambiguous'
+            : failure.kind === 'needs_reauth' ? 'needs_reauth'
+              : retryable ? 'retryable_error' : 'permanent_error',
+          failure.providerCode ?? null,
+          failure.message.slice(0, 500),
+          JSON.stringify(failure.metadata),
+        ],
+      );
+      await this.transitionDelivery(delivery.id, status, {
+        error: failure.message.slice(0, 500),
+        nextRetryAt,
+        retryCount: retryable ? delivery.retry_count + 1 : delivery.retry_count,
+        metadata: {
+          failureKind: failure.kind,
+          retryable,
+          providerCode: failure.providerCode ?? null,
+          ...failure.metadata,
+        },
+      });
+    } finally {
+      await this.refreshDistributionStatus(delivery.distribution_id);
+    }
+  }
+
+  async retryDelivery(deliveryId: string) {
+    const current = await this.getDeliveryRow(deliveryId);
+    if (current.status === 'unknown') {
+      throw new ConflictException('This publication has an ambiguous result and must be reconciled before retrying');
+    }
+    if (current.status !== 'failed' && current.status !== 'needs_reauth') {
+      throw new ConflictException('Only failed or reauthorization-required deliveries can be retried');
+    }
+    if (this.mode === 'live') {
+      const credentials = await this.social.getCredentials(current.provider);
+      if (!credentials.accessToken) throw new ConflictException('Reconnect the destination before retrying');
+    }
+    const ok = await this.transitionDelivery(current.id, 'queued', {
+      error: null,
+      nextRetryAt: null,
+      retryCount: current.retry_count,
+    });
+    if (!ok) throw new ConflictException('Delivery cannot be queued from its current state');
+    await this.enqueueDelivery(current.id);
+    await this.refreshDistributionStatus(current.distribution_id);
+    return this.getDelivery(current.id);
+  }
+
+  async cancelDelivery(deliveryId: string) {
+    const current = await this.getDeliveryRow(deliveryId);
+    const ok = await this.transitionDelivery(current.id, 'cancelled', {
+      error: 'Cancelled by owner',
+    });
+    if (!ok) throw new ConflictException('A delivery can only be cancelled before publishing starts');
+    await this.refreshDistributionStatus(current.distribution_id);
+    return this.getDelivery(current.id);
+  }
+
+  async requeueDueRetries(): Promise<void> {
+    if (this.dispatchLock) return;
+    this.dispatchLock = true;
+    try {
+      const client = await this.database.connect();
+      let rows: Array<{ id: string; distribution_id: string }> = [];
+      try {
+        await client.query('BEGIN');
+        const selected = await client.query<{ id: string; distribution_id: string }>(
+          "SELECT id, distribution_id FROM publication_deliveries WHERE status = 'failed' AND next_retry_at IS NOT NULL AND next_retry_at <= now() ORDER BY next_retry_at LIMIT 25 FOR UPDATE SKIP LOCKED",
+        );
+        rows = selected.rows;
+        for (const row of rows) {
+          await client.query(
+            "UPDATE publication_deliveries SET status = 'queued', next_retry_at = NULL, updated_at = now() WHERE id = $1",
+            [row.id],
+          );
+          await client.query(
+            "INSERT INTO job_outbox (event_type, aggregate_id, payload) VALUES ('publication.delivery', $1, $2::jsonb)",
+            [row.id, JSON.stringify({ deliveryId: row.id } satisfies OutboxPayload)],
+          );
+        }
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw error;
+      } finally {
+        client.release();
+      }
+      for (const row of rows) await this.refreshDistributionStatus(row.distribution_id);
+    } finally {
+      this.dispatchLock = false;
+    }
+  }
+
+  private async getDeliveryRow(deliveryId: string): Promise<DeliveryRow> {
+    const result = await this.database.query<DeliveryRow>(
+      'SELECT id, distribution_id, provider, status, idempotency_key, retry_count, next_retry_at, external_post_id, permalink, last_error, published_at, created_at, updated_at FROM publication_deliveries WHERE id = $1',
+      [deliveryId],
+    );
+    const delivery = result.rows[0];
+    if (!delivery) throw new NotFoundException('Publication delivery was not found');
+    return delivery;
+  }
+
+  private async getConnectedProviders(client: PoolClient): Promise<Set<PublicationProvider>> {
+    const result = await client.query<{ provider: PublicationProvider }>(
+      "SELECT provider FROM social_connections WHERE status = 'connected'",
+    );
+    return new Set(result.rows.map((row) => row.provider));
+  }
+
+  private getAdapter(provider: PublicationProvider): PlatformPublicationAdapter {
+    if (this.mode === 'mock') {
+      return provider === 'vk' ? this.mockVk : this.mockInstagram;
+    }
+    return provider === 'vk' ? this.vk : this.instagram;
+  }
+
+  private normalizeFailure(error: unknown): PublicationAdapterError {
+    if (error instanceof PublicationAdapterError) return error;
+    if (error instanceof HttpException) {
+      const status = error.getStatus();
+      if (status === 401 || status === 403) {
+        return new PublicationAdapterError(error.message, 'needs_reauth', String(status));
+      }
+      if (status === 429 || status >= 500) {
+        return new PublicationAdapterError(error.message, 'retryable', String(status));
+      }
+      return new PublicationAdapterError(error.message, 'permanent', String(status));
+    }
+    return new PublicationAdapterError(
+      error instanceof Error ? error.message : 'Unexpected publication failure',
+      'permanent',
+    );
+  }
+
+  private computeRetryAt(attempt: number, retryAfterSeconds?: number): Date {
+    const exponentialSeconds = Math.min(15 * 60, 15 * (2 ** Math.max(0, attempt - 1)));
+    const delaySeconds = Math.max(exponentialSeconds, retryAfterSeconds ?? 0);
+    return new Date(Date.now() + delaySeconds * 1000);
+  }
+
+  private async enqueueDelivery(deliveryId: string) {
+    await this.database.query(
+      "INSERT INTO job_outbox (event_type, aggregate_id, payload) VALUES ('publication.delivery', $1, $2::jsonb)",
+      [deliveryId, JSON.stringify({ deliveryId } satisfies OutboxPayload)],
+    );
+  }
+
+  private async transitionDelivery(
+    deliveryId: string,
+    nextStatus: DeliveryStatus,
+    updates: {
+      externalPostId?: string;
+      permalink?: string | null;
+      publishedAt?: string;
+      error?: string | null;
+      nextRetryAt?: Date | null;
+      retryCount?: number;
+      metadata?: Record<string, unknown>;
+    },
+  ): Promise<boolean> {
+    const current = await this.getDeliveryRow(deliveryId);
+    if (current.status === nextStatus || !allowedTransition(current.status, nextStatus)) return false;
+    const updated = await this.database.query(
+      'UPDATE publication_deliveries SET status = $2, external_post_id = COALESCE($3, external_post_id), permalink = CASE WHEN $4::boolean THEN $5 ELSE permalink END, published_at = COALESCE($6, published_at), last_error = $7, next_retry_at = $8, retry_count = COALESCE($9, retry_count), provider_metadata = provider_metadata || $10::jsonb, updated_at = now() WHERE id = $1 AND status = $11',
+      [
+        deliveryId,
+        nextStatus,
+        updates.externalPostId ?? null,
+        updates.permalink !== undefined,
+        updates.permalink ?? null,
+        updates.publishedAt ?? null,
+        updates.error ?? null,
+        updates.nextRetryAt ?? null,
+        updates.retryCount ?? null,
+        JSON.stringify(updates.metadata ?? {}),
+        current.status,
+      ],
+    );
+    return Boolean(updated.rowCount);
+  }
+
+  private async refreshDistributionStatus(distributionId: string): Promise<void> {
+    const result = await this.database.query<{ statuses: DeliveryStatus[] }>(
+      'SELECT array_agg(status) AS statuses FROM publication_deliveries WHERE distribution_id = $1',
+      [distributionId],
+    );
+    const statuses = result.rows[0]?.statuses ?? [];
+    const published = statuses.filter((status) => status === 'published').length;
+    const active = statuses.some((status) => ['queued', 'scheduled', 'publishing', 'ready'].includes(status));
+    const unknown = statuses.some((status) => status === 'unknown');
+    const failed = statuses.some((status) => ['failed', 'needs_reauth'].includes(status));
+    const cancelled = statuses.length > 0 && statuses.every((status) => status === 'cancelled');
+    let next = 'pending';
+    if (cancelled) next = 'failed';
+    else if (unknown) next = 'partial';
+    else if (active) next = published > 0 ? 'publishing' : 'queued';
+    else if (published === statuses.length && statuses.length > 0) next = 'published';
+    else if (published > 0 && failed) next = 'partial';
+    else if (failed) next = statuses.every((status) => status === 'needs_reauth') ? 'awaiting_destinations' : 'failed';
+    await this.database.query(
+      'UPDATE distributions SET status = $2, updated_at = now() WHERE id = $1',
+      [distributionId, next],
+    );
+  }
+
+  private async serializeDistribution(row: DistributionRow) {
+    const deliveries = await this.database.query<DeliveryRow>(
+      'SELECT id, distribution_id, provider, status, idempotency_key, retry_count, next_retry_at, external_post_id, permalink, last_error, published_at, created_at, updated_at FROM publication_deliveries WHERE distribution_id = $1 ORDER BY provider',
+      [row.id],
+    );
+    return {
+      id: row.id,
+      contentItemId: row.content_item_id,
+      status: row.status,
+      createdAt: serializeDate(row.created_at),
+      updatedAt: serializeDate(row.updated_at),
+      deliveries: deliveries.rows.map((delivery) => this.serializeDelivery(delivery)),
+    };
+  }
+
+  private serializeDelivery(row: DeliveryRow) {
+    return {
+      id: row.id,
+      distributionId: row.distribution_id,
+      provider: row.provider,
+      status: row.status,
+      retryCount: row.retry_count,
+      nextRetryAt: serializeDate(row.next_retry_at),
+      externalPostId: row.external_post_id,
+      permalink: row.permalink,
+      lastError: row.last_error,
+      publishedAt: serializeDate(row.published_at),
+      createdAt: serializeDate(row.created_at),
+      updatedAt: serializeDate(row.updated_at),
+    };
+  }
+}
