@@ -34,7 +34,6 @@ export interface SocialConnectionSummary {
 interface OAuthStateRow { replace_existing: boolean; }
 interface VkTokenResponse {
   access_token?: string;
-  expires_in?: number;
   user_id?: number;
   expires_in?: number;
   error?: string;
@@ -42,6 +41,7 @@ interface VkTokenResponse {
 }
 interface MetaTokenResponse {
   access_token?: string;
+  expires_in?: number;
   user_id?: number;
   permissions?: string[];
   error_type?: string;
