@@ -1,0 +1,40 @@
+name: One-time Prettier formatting
+
+on:
+  push:
+    branches:
+      - feat/issue-2-single-owner-foundation
+
+permissions:
+  contents: write
+
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/issue-2-single-owner-foundation
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies and generate lockfile
+        run: npm install
+
+      - name: Format repository
+        run: npm run format
+
+      - name: Commit formatted files and remove temporary workflow
+        run: |
+          git rm .github/workflows/format-once.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "style: format foundation and add npm lockfile"
+          git push origin "HEAD:feat/issue-2-single-owner-foundation"
