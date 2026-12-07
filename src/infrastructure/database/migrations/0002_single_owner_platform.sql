@@ -13,6 +13,7 @@ CREATE TABLE oauth_states (
   owner_session_hash text NOT NULL REFERENCES owner_sessions(token_hash) ON DELETE CASCADE,
   expires_at timestamptz NOT NULL,
   consumed_at timestamptz,
+  replace_existing boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
