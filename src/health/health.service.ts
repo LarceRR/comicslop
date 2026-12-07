@@ -1,8 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
 import type { Pool } from 'pg';
 import type Redis from 'ioredis';
-import { DATABASE_POOL } from '../infrastructure/database/database.constants';
-import { REDIS_CLIENT } from '../infrastructure/redis/redis.constants';
 
 export type DependencyStatus = 'ok' | 'unavailable';
 
@@ -15,13 +12,12 @@ export interface ReadinessResult {
   checkedAt: string;
 }
 
-@Injectable()
 export class HealthService {
   private static readonly CHECK_TIMEOUT_MS = 1_500;
 
   constructor(
-    @Inject(DATABASE_POOL) private readonly database: Pool,
-    @Inject(REDIS_CLIENT) private readonly redis: Redis,
+    private readonly database: Pool,
+    private readonly redis: Redis,
   ) {}
 
   async readiness(): Promise<ReadinessResult> {
