@@ -19,6 +19,7 @@ export interface SocialCredentials {
   accessToken: string;
   refreshToken?: string;
   tokenType: 'user' | 'instagram';
+  externalId?: string;
 }
 export interface SocialConnectionSummary {
   provider: SocialProvider;
@@ -182,23 +183,26 @@ export class SocialConnectionsService {
       encrypted_credentials: EncryptedPayload;
       token_expires_at: Date | null;
       status: string;
+      external_id: string;
     }>(
-      'SELECT encrypted_credentials, token_expires_at, status FROM social_connections WHERE provider = $1',
+      'SELECT encrypted_credentials, token_expires_at, status, external_id FROM social_connections WHERE provider = $1',
       [provider],
     );
     const connection = result.rows[0];
     if (!connection || connection.status !== 'connected') {
       throw new ServiceUnavailableException('The ' + provider + ' destination is not connected');
     }
-    const credentials = decryptJson<SocialCredentials>(
+    let credentials = decryptJson<SocialCredentials>(
       connection.encrypted_credentials, this.config.get<string>('TOKEN_ENCRYPTION_KEY'),
     );
     if (connection.token_expires_at && connection.token_expires_at.getTime() < Date.now() + 5 * 60_000) {
-      if (provider === 'instagram') return this.refreshInstagramToken(credentials);
-      await this.markNeedsReauth(provider, 'VK access token expired');
-      throw new UnauthorizedException('VK authorization expired; reconnect the destination');
+      if (provider === 'instagram') credentials = await this.refreshInstagramToken(credentials);
+      else {
+        await this.markNeedsReauth(provider, 'VK access token expired');
+        throw new UnauthorizedException('VK authorization expired; reconnect the destination');
+      }
     }
-    return credentials;
+    return { ...credentials, externalId: connection.external_id };
   }
 
   async disconnect(provider: SocialProvider): Promise<void> {

@@ -1,5 +1,7 @@
 import {
   BadRequestException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
 } from '@nestjs/common';
@@ -78,12 +80,11 @@ export function getZonedClock(date: Date, timezone: string): ZonedClock {
 }
 
 export function timeToMinutes(value: string): number {
-  const parts = value.split(':');
-  if (parts.length < 2 || parts.length > 3) throw new BadRequestException('Schedule times must use HH:mm');
-  const hour = Number(parts[0]);
-  const minute = Number(parts[1]);
-  if (!/^\\d{2}$/.test(parts[0] ?? '') || !/^\\d{2}$/.test(parts[1] ?? '') ||
-      !Number.isInteger(hour) || hour < 0 || hour > 23 ||
+  const match = /^(\d{2}):(\d{2})$/.exec(value);
+  if (!match) throw new BadRequestException('Schedule times must use HH:mm');
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23 ||
       !Number.isInteger(minute) || minute < 0 || minute > 59) {
     throw new BadRequestException('Schedule times must use HH:mm');
   }
@@ -249,7 +250,7 @@ export class GenerationSchedulerService implements OnModuleInit, OnModuleDestroy
         try {
           await this.production.createRun(brief, idempotencyKey, true);
         } catch (error) {
-          if (error instanceof TooManyRequestsException) break;
+          if (error instanceof HttpException && error.getStatus() === HttpStatus.TOO_MANY_REQUESTS) break;
           throw error;
         }
       }

@@ -43,6 +43,7 @@ const environmentSchema = z.object({
   META_APP_SECRET: z.string().optional(),
   INSTAGRAM_REDIRECT_URI: z.string().url().optional(),
   META_GRAPH_API_VERSION: z.string().default('v27.0'),
+  SOCIAL_PROVIDER_MODE: z.enum(['mock', 'live']).default('mock'),
   MEDIA_DRIVER: z.enum(['local', 'r2']).default('local'),
   MEDIA_LOCAL_DIR: z.string().default('./var/media'),
   MEDIA_PUBLIC_BASE_URL: z.string().url().optional(),
