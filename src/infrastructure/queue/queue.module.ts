@@ -2,10 +2,10 @@ import {
   Global,
   Injectable,
   Module,
-  OnApplicationShutdown,
 } from '@nestjs/common';
+import type { OnApplicationShutdown } from '@nestjs/common';
 import { Queue } from 'bullmq';
-import Redis from 'ioredis';
+import type Redis from 'ioredis';
 import { REDIS_CLIENT } from '../redis/redis.constants';
 import { COMIC_QUEUE, COMIC_QUEUE_NAME } from './queue.constants';
 

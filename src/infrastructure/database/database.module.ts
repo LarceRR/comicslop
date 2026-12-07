@@ -2,8 +2,8 @@ import {
   Global,
   Injectable,
   Module,
-  OnApplicationShutdown,
 } from '@nestjs/common';
+import type { OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Pool } from 'pg';
 import { DATABASE_POOL } from './database.constants';
