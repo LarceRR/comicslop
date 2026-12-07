@@ -6,6 +6,6 @@ module.exports = {
   roots: ['<rootDir>/test'],
   testRegex: '.*\\.integration\\.spec\\.ts$',
   testPathIgnorePatterns: ['/node_modules/', '/dist/'],
-  collectCoverage: false,
   moduleNameMapper: {},
+  collectCoverage: false,
 };

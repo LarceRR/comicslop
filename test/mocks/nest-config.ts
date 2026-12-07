@@ -1,9 +1,11 @@
 export class ConfigService {
-  get<T = unknown>(_key: string, defaultValue?: T): T | undefined {
+  get<T = unknown>(key: string, defaultValue?: T): T | undefined {
+    void key;
     return defaultValue;
   }
 
-  getOrThrow<T = unknown>(_key: string): T {
+  getOrThrow<T = unknown>(key: string): T {
+    void key;
     throw new Error('ConfigService is a test stub');
   }
 }

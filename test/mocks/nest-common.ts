@@ -1,30 +1,65 @@
-type DecoratorTarget = object | Function;
-type AnyDecorator = (...args: unknown[]) => unknown;
-
 const classDecorator = (): ClassDecorator => (target) => target;
 const methodDecorator = (): MethodDecorator => () => undefined;
 const parameterDecorator = (): ParameterDecorator => () => undefined;
 
 export const Injectable = classDecorator;
-export const Controller = (..._args: unknown[]): ClassDecorator => classDecorator();
-export const Module = (_metadata: unknown): ClassDecorator => classDecorator();
-export const UseGuards = (..._guards: unknown[]): ClassDecorator & MethodDecorator => {
-  const decorator = (() => undefined) as ClassDecorator & MethodDecorator;
-  return decorator;
+
+export const Controller = (...args: unknown[]): ClassDecorator => {
+  void args;
+  return classDecorator();
 };
-export const Inject = (_token: unknown): ParameterDecorator & PropertyDecorator => {
+export const Module = (metadata: unknown): ClassDecorator => {
+  void metadata;
+  return classDecorator();
+};
+export const UseGuards = (...guards: unknown[]): ClassDecorator & MethodDecorator => {
+  void guards;
+  return (() => undefined) as ClassDecorator & MethodDecorator;
+};
+export const Inject = (token: unknown): ParameterDecorator & PropertyDecorator => {
+  void token;
   return (() => undefined) as ParameterDecorator & PropertyDecorator;
 };
-export const Get = (..._args: unknown[]): MethodDecorator => methodDecorator();
-export const Post = (..._args: unknown[]): MethodDecorator => methodDecorator();
-export const Patch = (..._args: unknown[]): MethodDecorator => methodDecorator();
-export const Delete = (..._args: unknown[]): MethodDecorator => methodDecorator();
-export const Body = (..._args: unknown[]): ParameterDecorator => parameterDecorator();
-export const Req = (..._args: unknown[]): ParameterDecorator => parameterDecorator();
-export const Res = (..._args: unknown[]): ParameterDecorator => parameterDecorator();
-export const Query = (..._args: unknown[]): ParameterDecorator => parameterDecorator();
-export const Param = (..._args: unknown[]): ParameterDecorator => parameterDecorator();
-export const Headers = (..._args: unknown[]): ParameterDecorator => parameterDecorator();
+export const Get = (...args: unknown[]): MethodDecorator => {
+  void args;
+  return methodDecorator();
+};
+export const Post = (...args: unknown[]): MethodDecorator => {
+  void args;
+  return methodDecorator();
+};
+export const Patch = (...args: unknown[]): MethodDecorator => {
+  void args;
+  return methodDecorator();
+};
+export const Delete = (...args: unknown[]): MethodDecorator => {
+  void args;
+  return methodDecorator();
+};
+export const Body = (...args: unknown[]): ParameterDecorator => {
+  void args;
+  return parameterDecorator();
+};
+export const Req = (...args: unknown[]): ParameterDecorator => {
+  void args;
+  return parameterDecorator();
+};
+export const Res = (...args: unknown[]): ParameterDecorator => {
+  void args;
+  return parameterDecorator();
+};
+export const Query = (...args: unknown[]): ParameterDecorator => {
+  void args;
+  return parameterDecorator();
+};
+export const Param = (...args: unknown[]): ParameterDecorator => {
+  void args;
+  return parameterDecorator();
+};
+export const Headers = (...args: unknown[]): ParameterDecorator => {
+  void args;
+  return parameterDecorator();
+};
 
 export enum HttpStatus {
   BAD_REQUEST = 400,
@@ -38,15 +73,14 @@ export enum HttpStatus {
 }
 
 export class HttpException extends Error {
-  constructor(
-    response: string | Record<string, unknown>,
-    private readonly statusCode: number,
-  ) {
-    super(typeof response === 'string'
-      ? response
-      : typeof response.message === 'string'
-        ? response.message
-        : 'HTTP exception');
+  constructor(response: string | Record<string, unknown>, private readonly statusCode: number) {
+    super(
+      typeof response === 'string'
+        ? response
+        : typeof response.message === 'string'
+          ? response.message
+          : 'HTTP exception',
+    );
     this.name = 'HttpException';
   }
 
@@ -98,8 +132,12 @@ export class ServiceUnavailableException extends HttpException {
   }
 }
 export class ParseUUIDPipe {
-  constructor(_options?: unknown) {}
+  constructor(options?: unknown) {
+    void options;
+  }
 }
 export class ValidationPipe {
-  constructor(_options?: unknown) {}
+  constructor(options?: unknown) {
+    void options;
+  }
 }

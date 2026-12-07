@@ -16,14 +16,8 @@ module.exports = {
   coverageDirectory: 'coverage',
   testEnvironment: 'node',
   moduleNameMapper: {
-    '^@nestjs/common
-  clearMocks: true,
-};
-: '<rootDir>/test/mocks/nest-common.ts',
-    '^@nestjs/config
-  clearMocks: true,
-};
-: '<rootDir>/test/mocks/nest-config.ts',
+    '^@nestjs/common$': '<rootDir>/test/mocks/nest-common.ts',
+    '^@nestjs/config$': '<rootDir>/test/mocks/nest-config.ts',
   },
   clearMocks: true,
 };
