@@ -115,7 +115,7 @@ export class MediaService {
         height: asset.height,
         byteSize: Number(asset.byte_size),
         checksumSha256: asset.checksum_sha256,
-        publicUrl: await this.storage.publicUrl(asset.id, asset.storage_key, asset.storage_driver),
+        previewPath: '/api/v1/media/assets/' + asset.id,
       };
     } catch (error) {
       await this.storage.remove(stored.key, stored.driver).catch(() => undefined);
@@ -137,7 +137,7 @@ export class MediaService {
       byteSize: Number(asset.byte_size),
       checksumSha256: asset.checksum_sha256,
       status: asset.status,
-      publicUrl: await this.storage.publicUrl(asset.id, asset.storage_key, asset.storage_driver),
+      previewPath: '/api/v1/media/assets/' + asset.id,
     })));
   }
 
@@ -150,6 +150,20 @@ export class MediaService {
     if (!asset) throw new NotFoundException('Media asset was not found');
     await this.storage.remove(asset.storage_key, asset.storage_driver);
     await this.database.query('DELETE FROM media_assets WHERE id = $1', [assetId]);
+  }
+
+
+  async getPrivateAsset(assetId: string) {
+    const result = await this.database.query<MediaAssetRecord>(
+      "SELECT id, content_item_id, position, mime_type, width, height, byte_size, checksum_sha256, storage_driver, storage_key, status FROM media_assets WHERE id = $1 AND status = 'ready'",
+      [assetId],
+    );
+    const asset = result.rows[0];
+    if (!asset) throw new NotFoundException('Media asset was not found');
+    return {
+      bytes: await this.storage.get(asset.storage_key, asset.storage_driver),
+      mimeType: asset.mime_type,
+    };
   }
 
   async getPublicAsset(assetId: string, expires: number, signature: string) {

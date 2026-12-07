@@ -21,6 +21,20 @@ export class MediaController {
     response.send(result.bytes);
   }
 
+
+  @Get('assets/:assetId')
+  @UseGuards(OwnerSessionGuard)
+  async privateAsset(
+    @Param('assetId') assetId: string,
+    @Res() response: Response,
+  ): Promise<void> {
+    const result = await this.media.getPrivateAsset(assetId);
+    response.setHeader('Content-Type', result.mimeType);
+    response.setHeader('Cache-Control', 'private, max-age=300');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.send(result.bytes);
+  }
+
   @Get(':contentId/slides')
   @UseGuards(OwnerSessionGuard)
   list(@Param('contentId') contentId: string) {
