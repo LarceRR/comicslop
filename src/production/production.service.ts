@@ -46,6 +46,8 @@ interface GenerationRunRow {
   started_at: Date | null;
   completed_at: Date | null;
   updated_at: Date;
+  retry_count: number;
+  next_retry_at: Date | null;
 }
 
 interface OutboxPayload {
@@ -70,6 +72,19 @@ function localDateKey(date: Date, timezone: string): string {
     values.get('month'),
     values.get('day'),
   ].join('-');
+}
+
+function isRetryableGenerationFailure(error: unknown): boolean {
+  if (error instanceof HttpException) {
+    const status = error.getStatus();
+    return status === HttpStatus.TOO_MANY_REQUESTS || status >= 500;
+  }
+  if (!(error instanceof Error)) return false;
+  const message = error.message.toLowerCase();
+  return error.name === 'AbortError' ||
+    error.name === 'TimeoutError' ||
+    error.name === 'TypeError' ||
+    /fetch failed|network|socket|econnreset|etimedout|timed out|http 429|http 5\\d\\d/.test(message);
 }
 
 function safeErrorMessage(error: unknown): string {
@@ -112,7 +127,7 @@ export class ProductionService {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [lockKey]);
 
       const existing = await client.query<GenerationRunRow>(
-        'SELECT id, request_key, quota_date, quota_consumed, status, current_stage, brief, story, diagnostics, error_message, created_at, started_at, completed_at, updated_at FROM generation_runs WHERE request_key = $1',
+        'SELECT id, request_key, quota_date, quota_consumed, status, current_stage, brief, story, diagnostics, error_message, retry_count, next_retry_at, created_at, started_at, completed_at, updated_at FROM generation_runs WHERE request_key = $1',
         [idempotencyKey],
       );
       if (existing.rows[0]) {
@@ -135,7 +150,7 @@ export class ProductionService {
       }
 
       const inserted = await client.query<GenerationRunRow>(
-        "INSERT INTO generation_runs (request_key, quota_date, quota_consumed, status, current_stage, brief, input) VALUES ($1, $2, true, 'queued', 'queued', $3, $4::jsonb) RETURNING id, request_key, quota_date, quota_consumed, status, current_stage, brief, story, diagnostics, error_message, created_at, started_at, completed_at, updated_at",
+        "INSERT INTO generation_runs (request_key, quota_date, quota_consumed, status, current_stage, brief, input) VALUES ($1, $2, true, 'queued', 'queued', $3, $4::jsonb) RETURNING id, request_key, quota_date, quota_consumed, status, current_stage, brief, story, diagnostics, error_message, retry_count, next_retry_at, created_at, started_at, completed_at, updated_at",
         [idempotencyKey, quotaDate, brief.trim(), JSON.stringify({ source: scheduled ? 'schedule' : 'manual' })],
       );
       const run = inserted.rows[0];
@@ -166,10 +181,36 @@ export class ProductionService {
     }
   }
 
+  async requeueDueRetries(): Promise<void> {
+    const client = await this.database.connect();
+    try {
+      await client.query('BEGIN');
+      const selected = await client.query<{ id: string }>(
+        "SELECT id FROM generation_runs WHERE status = 'failed' AND next_retry_at IS NOT NULL AND next_retry_at <= now() AND retry_count <= 3 ORDER BY next_retry_at LIMIT 25 FOR UPDATE SKIP LOCKED",
+      );
+      for (const row of selected.rows) {
+        await client.query(
+          "UPDATE generation_runs SET status = 'queued', next_retry_at = NULL, updated_at = now() WHERE id = $1 AND status = 'failed'",
+          [row.id],
+        );
+        await client.query(
+          "INSERT INTO job_outbox (event_type, aggregate_id, payload) VALUES ('generation.run', $1, $2::jsonb)",
+          [row.id, JSON.stringify({ runId: row.id } satisfies OutboxPayload)],
+        );
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async listRuns(limit = 50) {
     const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 100);
     const result = await this.database.query<GenerationRunRow>(
-      'SELECT id, request_key, quota_date, quota_consumed, status, current_stage, brief, story, diagnostics, error_message, created_at, started_at, completed_at, updated_at FROM generation_runs ORDER BY created_at DESC LIMIT $1',
+      'SELECT id, request_key, quota_date, quota_consumed, status, current_stage, brief, story, diagnostics, error_message, retry_count, next_retry_at, created_at, started_at, completed_at, updated_at FROM generation_runs ORDER BY created_at DESC LIMIT $1',
       [safeLimit],
     );
     return result.rows.map((row) => this.serializeRun(row));
@@ -177,7 +218,7 @@ export class ProductionService {
 
   async getRun(runId: string) {
     const result = await this.database.query<GenerationRunRow>(
-      'SELECT id, request_key, quota_date, quota_consumed, status, current_stage, brief, story, diagnostics, error_message, created_at, started_at, completed_at, updated_at FROM generation_runs WHERE id = $1',
+      'SELECT id, request_key, quota_date, quota_consumed, status, current_stage, brief, story, diagnostics, error_message, retry_count, next_retry_at, created_at, started_at, completed_at, updated_at FROM generation_runs WHERE id = $1',
       [runId],
     );
     const run = result.rows[0];
@@ -199,7 +240,7 @@ export class ProductionService {
         throw new ConflictException('Only failed or QA-blocked runs can be retried');
       }
       await client.query(
-        "UPDATE generation_runs SET status = 'queued', error_message = NULL, updated_at = now() WHERE id = $1",
+        "UPDATE generation_runs SET status = 'queued', retry_count = 0, next_retry_at = NULL, error_message = NULL, updated_at = now() WHERE id = $1",
         [runId],
       );
       await client.query(
@@ -232,7 +273,7 @@ export class ProductionService {
 
   async processRun(runId: string): Promise<void> {
     const claimed = await this.database.query<GenerationRunRow>(
-      "UPDATE generation_runs SET status = 'running', started_at = COALESCE(started_at, now()), updated_at = now() WHERE id = $1 AND status = 'queued' RETURNING id, request_key, quota_date, quota_consumed, status, current_stage, brief, story, diagnostics, error_message, created_at, started_at, completed_at, updated_at",
+      "UPDATE generation_runs SET status = 'running', next_retry_at = NULL, started_at = COALESCE(started_at, now()), updated_at = now() WHERE id = $1 AND status = 'queued' RETURNING id, request_key, quota_date, quota_consumed, status, current_stage, brief, story, diagnostics, error_message, retry_count, next_retry_at, created_at, started_at, completed_at, updated_at",
       [runId],
     );
     const run = claimed.rows[0];
@@ -358,9 +399,11 @@ export class ProductionService {
       );
     } catch (error) {
       const message = safeErrorMessage(error);
+      const retryable = isRetryableGenerationFailure(error);
+      const delaySeconds = Math.min(15 * 60, 15 * (2 ** run.retry_count));
       await this.database.query(
-        "UPDATE generation_runs SET status = 'failed', error_message = $2, updated_at = now() WHERE id = $1",
-        [run.id, message],
+        "UPDATE generation_runs SET status = 'failed', retry_count = CASE WHEN $2::boolean AND retry_count < 3 THEN retry_count + 1 ELSE retry_count END, next_retry_at = CASE WHEN $2::boolean AND retry_count < 3 THEN now() + ($3::text || ' seconds')::interval ELSE NULL END, error_message = $4, updated_at = now() WHERE id = $1",
+        [run.id, retryable, String(delaySeconds), message],
       );
       throw error;
     }
@@ -400,6 +443,10 @@ export class ProductionService {
       [runId, stage],
     );
     const attempt = Number(attemptResult.rows[0]?.attempt ?? 1);
+    await this.database.query(
+      'UPDATE generation_runs SET current_stage = $2, updated_at = now() WHERE id = $1 AND status = \'running\'',
+      [runId, stage],
+    );
     const inserted = await this.database.query<{ id: string }>(
       "INSERT INTO generation_stage_runs (generation_run_id, stage, attempt, status, provider, input_metadata) VALUES ($1, $2, $3, 'started', $4, $5::jsonb) RETURNING id",
       [runId, stage, attempt, provider, JSON.stringify(inputMetadata ?? {})],
@@ -460,6 +507,8 @@ export class ProductionService {
       story: run.story,
       diagnostics: run.diagnostics ?? [],
       error: run.error_message,
+      retryCount: run.retry_count,
+      nextRetryAt: run.next_retry_at?.toISOString() ?? null,
       createdAt: run.created_at instanceof Date ? run.created_at.toISOString() : run.created_at,
       startedAt: run.started_at?.toISOString() ?? null,
       completedAt: run.completed_at?.toISOString() ?? null,

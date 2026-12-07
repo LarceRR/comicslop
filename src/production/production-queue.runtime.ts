@@ -61,7 +61,11 @@ export class ProductionQueueRuntime implements OnModuleInit, OnModuleDestroy {
     this.dispatcherTimer = setInterval(() => {
       void Promise.all([
         this.dispatchPending(),
+        this.production.requeueDueRetries(),
         this.publication.requeueDueRetries(),
+        this.recoverStaleGenerationRuns(),
+        this.publication.recoverStalePublishing(),
+        this.reconcileMissingQueueJobs(),
       ]).catch(() => undefined);
     }, 1_000);
     this.dispatcherTimer.unref();
@@ -71,6 +75,66 @@ export class ProductionQueueRuntime implements OnModuleInit, OnModuleDestroy {
   async onModuleDestroy(): Promise<void> {
     if (this.dispatcherTimer) clearInterval(this.dispatcherTimer);
     await this.worker?.close();
+  }
+
+  private recoveryRunning = false;
+
+  async recoverStaleGenerationRuns(): Promise<void> {
+    if (this.recoveryRunning) return;
+    this.recoveryRunning = true;
+    const client = await this.database.connect();
+    try {
+      await client.query('BEGIN');
+      const stale = await client.query<{ id: string }>(
+        "SELECT id FROM generation_runs WHERE status = 'running' AND updated_at < now() - interval '60 minutes' ORDER BY updated_at LIMIT 25 FOR UPDATE SKIP LOCKED",
+      );
+      for (const row of stale.rows) {
+        await client.query(
+          "UPDATE generation_runs SET status = 'queued', error_message = 'Recovered after worker interruption; continuing the same generation run.', updated_at = now() WHERE id = $1 AND status = 'running'",
+          [row.id],
+        );
+        await client.query(
+          "INSERT INTO job_outbox (event_type, aggregate_id, payload) VALUES ('generation.run', $1, $2::jsonb)",
+          [row.id, JSON.stringify({ runId: row.id })],
+        );
+        await client.query(
+          "INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ('generation.recovered', 'generation_run', $1, $2::jsonb)",
+          [row.id, JSON.stringify({ reason: 'stale_running_worker' })],
+        );
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+      this.recoveryRunning = false;
+    }
+  }
+
+  async reconcileMissingQueueJobs(): Promise<void> {
+    const result = await this.database.query<OutboxRow>(
+      "SELECT o.id, o.event_type, o.aggregate_id, o.payload FROM job_outbox o WHERE o.dispatched_at IS NOT NULL AND o.created_at > now() - interval '7 days' AND ((o.event_type = 'generation.run' AND EXISTS (SELECT 1 FROM generation_runs g WHERE g.id = o.aggregate_id AND g.status = 'queued')) OR (o.event_type = 'publication.delivery' AND EXISTS (SELECT 1 FROM publication_deliveries d WHERE d.id = o.aggregate_id AND d.status = 'queued'))) ORDER BY o.created_at LIMIT 25",
+    );
+    for (const row of result.rows) {
+      const jobId = 'outbox-' + row.id;
+      const job = await this.queue.getJob(jobId);
+      if (!job) {
+        await this.database.query(
+          'UPDATE job_outbox SET dispatched_at = NULL, locked_until = NULL WHERE id = $1 AND dispatched_at IS NOT NULL',
+          [row.id],
+        );
+        continue;
+      }
+      const state = await job.getState();
+      if (state === 'failed') {
+        await job.remove().catch(() => undefined);
+        await this.database.query(
+          'UPDATE job_outbox SET dispatched_at = NULL, locked_until = NULL WHERE id = $1 AND dispatched_at IS NOT NULL',
+          [row.id],
+        );
+      }
+    }
   }
 
   async dispatchPending(): Promise<void> {

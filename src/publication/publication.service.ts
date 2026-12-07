@@ -320,6 +320,23 @@ export class PublicationService {
     }
   }
 
+  async recoverStalePublishing(): Promise<void> {
+    const recovered = await this.database.query<{ id: string; distribution_id: string }>(
+      "UPDATE publication_deliveries SET status = 'unknown', last_error = 'Worker stopped while the provider request was in progress. Verify the destination before retrying.', updated_at = now(), provider_metadata = provider_metadata || '{\"recoveredAfterWorkerInterruption\":true}'::jsonb WHERE status = 'publishing' AND updated_at < now() - interval '10 minutes' RETURNING id, distribution_id",
+    );
+    for (const row of recovered.rows) {
+      await this.database.query(
+        "UPDATE publication_attempts SET status = 'ambiguous', provider_message = COALESCE(provider_message, 'Worker interrupted during provider request; publication outcome is unknown.'), finished_at = COALESCE(finished_at, now()), metadata = metadata || '{\"recoveredAfterWorkerInterruption\":true}'::jsonb WHERE delivery_id = $1 AND attempt_number = (SELECT MAX(attempt_number) FROM publication_attempts WHERE delivery_id = $1)",
+        [row.id],
+      );
+      await this.database.query(
+        "INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ('publication.ambiguous_recovered', 'publication_delivery', $1, '{}'::jsonb)",
+        [row.id],
+      );
+      await this.refreshDistributionStatus(row.distribution_id);
+    }
+  }
+
   async retryDelivery(deliveryId: string) {
     const current = await this.getDeliveryRow(deliveryId);
     if (current.status === 'unknown') {
