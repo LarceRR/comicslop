@@ -1,0 +1,23 @@
+import type { z } from 'zod';
+import { comicStorySchema, reviewDiagnosticsSchema } from './story.schema';
+
+export type ComicStory = z.infer<typeof comicStorySchema>;
+export type ReviewDiagnostic = z.infer<typeof reviewDiagnosticsSchema>[number];
+
+export interface GeneratedImage {
+  bytes: Buffer;
+  mimeType: 'image/png' | 'image/jpeg';
+}
+
+export interface TextGenerationProvider {
+  generateStory(brief: string): Promise<ComicStory>;
+  critiqueStory(story: ComicStory): Promise<ReviewDiagnostic[]>;
+  reviseStory(story: ComicStory, diagnostics: ReviewDiagnostic[]): Promise<ComicStory>;
+}
+
+export interface ImageGenerationProvider {
+  generateImage(prompt: string): Promise<GeneratedImage>;
+}
+
+export const TEXT_GENERATION_PROVIDER = Symbol('TEXT_GENERATION_PROVIDER');
+export const IMAGE_GENERATION_PROVIDER = Symbol('IMAGE_GENERATION_PROVIDER');
