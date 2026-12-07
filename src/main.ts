@@ -1,0 +1,42 @@
+import { ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { NestFactory } from '@nestjs/core';
+import { Logger, PinoLogger } from 'nestjs-pino';
+import { AppModule } from './app.module';
+
+async function bootstrap(): Promise<void> {
+  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  const config = app.get(ConfigService);
+  const logger = app.get(PinoLogger);
+
+  app.useLogger(app.get(Logger));
+  app.setGlobalPrefix(config.getOrThrow<string>('API_PREFIX'));
+  app.enableCors({
+    origin: config
+      .getOrThrow<string>('CORS_ORIGINS')
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean),
+    credentials: true,
+  });
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    }),
+  );
+  app.enableShutdownHooks();
+
+  const port = config.getOrThrow<number>('PORT');
+  const host = config.getOrThrow<string>('HOST');
+
+  await app.listen(port, host);
+  logger.info({ host, port }, 'comicslop API started');
+}
+
+bootstrap().catch((error: unknown) => {
+  const message = error instanceof Error ? error.message : 'Unknown startup error';
+  process.stderr.write('Application bootstrap failed: ' + message + '\n');
+  process.exitCode = 1;
+});
