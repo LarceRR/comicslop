@@ -1,37 +1,15 @@
 import { Module } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { MediaModule } from '../media/media.module';
 import { OwnerModule } from '../owner/owner.module';
-import { IMAGE_GENERATION_PROVIDER, TEXT_GENERATION_PROVIDER } from './production.types';
-import {
-  MockImageGenerationProvider,
-  MockTextGenerationProvider,
-  QwenImageGenerationProvider,
-  QwenTextGenerationProvider,
-} from './text-providers';
-import { StoryQualityService } from './story-quality.service';
+import { ProductionProvidersModule } from './production.module';
+import { ProductionController } from './production.controller';
+import { ProductionQueueRuntime } from './production-queue.runtime';
+import { ProductionService } from './production.service';
 
 @Module({
-  imports: [MediaModule, OwnerModule],
-  providers: [
-    StoryQualityService,
-    MockTextGenerationProvider,
-    QwenTextGenerationProvider,
-    MockImageGenerationProvider,
-    QwenImageGenerationProvider,
-    {
-      provide: TEXT_GENERATION_PROVIDER,
-      inject: [ConfigService, MockTextGenerationProvider, QwenTextGenerationProvider],
-      useFactory: (config: ConfigService, mock: MockTextGenerationProvider, qwen: QwenTextGenerationProvider) =>
-        config.get<string>('TEXT_PROVIDER', 'mock') === 'qwen' ? qwen : mock,
-    },
-    {
-      provide: IMAGE_GENERATION_PROVIDER,
-      inject: [ConfigService, MockImageGenerationProvider, QwenImageGenerationProvider],
-      useFactory: (config: ConfigService, mock: MockImageGenerationProvider, qwen: QwenImageGenerationProvider) =>
-        config.get<string>('IMAGE_PROVIDER', 'mock') === 'qwen' ? qwen : mock,
-    },
-  ],
-  exports: [TEXT_GENERATION_PROVIDER, IMAGE_GENERATION_PROVIDER, StoryQualityService],
+  imports: [MediaModule, OwnerModule, ProductionProvidersModule],
+  controllers: [ProductionController],
+  providers: [ProductionService, ProductionQueueRuntime],
+  exports: [ProductionService],
 })
-export class ProductionProvidersModule {}
+export class ProductionModule {}
