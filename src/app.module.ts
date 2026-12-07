@@ -6,6 +6,7 @@ import { HealthModule } from './health/health.module';
 import { DatabaseModule } from './infrastructure/database/database.module';
 import { QueueModule } from './infrastructure/queue/queue.module';
 import { RedisModule } from './infrastructure/redis/redis.module';
+import { OwnerModule } from './owner/owner.module';
 
 @Module({
   imports: [
@@ -30,6 +31,8 @@ import { RedisModule } from './infrastructure/redis/redis.module';
               'req.body.refreshToken',
               'req.body.clientSecret',
               'req.body.token',
+              'req.query.code',
+              'req.query.state',
             ],
             censor: '[REDACTED]',
           },
@@ -47,6 +50,7 @@ import { RedisModule } from './infrastructure/redis/redis.module';
     RedisModule,
     QueueModule,
     HealthModule,
+    OwnerModule,
   ],
 })
 export class AppModule {}
