@@ -29,7 +29,10 @@ const environmentSchema = z.object({
   QWEN_IMAGE_ENDPOINT: z.string().url().optional(),
   QWEN_IMAGE_TASKS_ENDPOINT: z.string().url().optional(),
   COMIC_DEFAULT_BRIEF: z.string().min(10).max(5000).default('Create a short original comic with a clear emotional arc and a coherent visual style.'),
-  GENERATION_SCHEDULER_ENABLED: z.coerce.boolean().default(true),
+  GENERATION_SCHEDULER_ENABLED: z.preprocess(
+    (value) => typeof value === 'string' ? value.toLowerCase() === 'true' : value,
+    z.boolean().default(true),
+  ),
   QWEN_IMAGE_MODEL: z.string().default('qwen-image-3.0'),
   VK_APP_ID: z.string().optional(),
   VK_APP_SECRET: z.string().optional(),

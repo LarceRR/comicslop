@@ -1,15 +1,17 @@
 import { Module } from '@nestjs/common';
 import { MediaModule } from '../media/media.module';
 import { OwnerModule } from '../owner/owner.module';
-import { ProductionProvidersModule } from './production.module';
+import { ProductionProvidersModule } from './production-providers.module';
 import { ProductionController } from './production.controller';
 import { ProductionQueueRuntime } from './production-queue.runtime';
 import { ProductionService } from './production.service';
+import { GenerationScheduleController } from './generation-schedule.controller';
+import { GenerationSchedulerService } from './generation-scheduler.service';
 
 @Module({
   imports: [MediaModule, OwnerModule, ProductionProvidersModule],
-  controllers: [ProductionController],
-  providers: [ProductionService, ProductionQueueRuntime],
-  exports: [ProductionService],
+  controllers: [ProductionController, GenerationScheduleController],
+  providers: [ProductionService, ProductionQueueRuntime, GenerationSchedulerService],
+  exports: [ProductionService, GenerationSchedulerService],
 })
 export class ProductionModule {}

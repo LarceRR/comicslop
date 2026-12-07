@@ -79,9 +79,16 @@ export function getZonedClock(date: Date, timezone: string): ZonedClock {
 }
 
 export function timeToMinutes(value: string): number {
-  const match = /^([01]\\d|2[0-3]):([0-5]\\d)/.exec(value);
-  if (!match) throw new BadRequestException('Schedule times must use HH:mm');
-  return Number(match[1]) * 60 + Number(match[2]);
+  const parts = value.split(':');
+  if (parts.length < 2 || parts.length > 3) throw new BadRequestException('Schedule times must use HH:mm');
+  const hour = Number(parts[0]);
+  const minute = Number(parts[1]);
+  if (!/^\\d{2}$/.test(parts[0] ?? '') || !/^\\d{2}$/.test(parts[1] ?? '') ||
+      !Number.isInteger(hour) || hour < 0 || hour > 23 ||
+      !Number.isInteger(minute) || minute < 0 || minute > 59) {
+    throw new BadRequestException('Schedule times must use HH:mm');
+  }
+  return hour * 60 + minute;
 }
 
 export function computeScheduledSlots(start: string, end: string, quota: number): number[] {
