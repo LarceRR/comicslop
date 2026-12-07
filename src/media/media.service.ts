@@ -49,7 +49,7 @@ export function inspectImage(buffer: Buffer): ImageMetadata {
         offset += 1;
         continue;
       }
-      const marker = buffer[offset + 1];
+      const marker = buffer[offset + 1] ?? -1;
       const length = buffer.readUInt16BE(offset + 2);
       if (length < 2 || offset + 2 + length > buffer.length) break;
       if ([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf].includes(marker)) {

@@ -164,7 +164,7 @@ export class MediaStorageService {
     const response = await fetch(url, {
       method,
       headers,
-      body: method === 'PUT' ? body : undefined,
+      body: method === 'PUT' ? (body as unknown as BodyInit) : undefined,
       signal: AbortSignal.timeout(30_000),
     });
     if (!response.ok) {
