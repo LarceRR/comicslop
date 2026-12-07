@@ -33,13 +33,10 @@ describe('PostgreSQL integration', () => {
       throw new Error('Database pool was not initialized');
     }
 
-    const migration = await pool.query(
-      'SELECT id FROM schema_migrations WHERE id = $1',
-      ['0001_create_system_settings'],
-    );
-    const table = await pool.query(
-      "SELECT to_regclass('public.system_settings') AS table_name",
-    );
+    const migration = await pool.query('SELECT id FROM schema_migrations WHERE id = $1', [
+      '0001_create_system_settings',
+    ]);
+    const table = await pool.query("SELECT to_regclass('public.system_settings') AS table_name");
     const columns = await pool.query(
       'SELECT column_name FROM information_schema.columns ' +
         "WHERE table_schema = 'public' AND table_name = 'system_settings'",
@@ -59,15 +56,14 @@ describe('PostgreSQL integration', () => {
     testKey = 'integration.test.' + randomUUID();
     const value = { timezone: 'Europe/Amsterdam', dailyGenerationLimit: 4 };
 
-    await pool.query(
-      'INSERT INTO system_settings (key, value) VALUES ($1, $2::jsonb)',
-      [testKey, JSON.stringify(value)],
-    );
+    await pool.query('INSERT INTO system_settings (key, value) VALUES ($1, $2::jsonb)', [
+      testKey,
+      JSON.stringify(value),
+    ]);
 
-    const result = await pool.query(
-      'SELECT key, value FROM system_settings WHERE key = $1',
-      [testKey],
-    );
+    const result = await pool.query('SELECT key, value FROM system_settings WHERE key = $1', [
+      testKey,
+    ]);
 
     expect(result.rows[0]).toEqual({ key: testKey, value });
   });

@@ -1,8 +1,4 @@
-import {
-  Global,
-  Injectable,
-  Module,
-} from '@nestjs/common';
+import { Global, Injectable, Module } from '@nestjs/common';
 import type { OnApplicationShutdown } from '@nestjs/common';
 import { Queue } from 'bullmq';
 import type Redis from 'ioredis';

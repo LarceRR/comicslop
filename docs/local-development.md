@@ -19,17 +19,17 @@ The PostgreSQL and Redis ports are published on loopback only. Data is persisted
 
 ## Environment variables
 
-| Variable | Required | Default | Description |
-| --- | --- | --- | --- |
-| NODE_ENV | No | development | Runtime environment |
-| HOST | No | 127.0.0.1 | HTTP bind address; keep loopback until owner authentication exists |
-| PORT | No | 3000 | HTTP port |
-| API_PREFIX | No | api/v1 | Global API prefix |
-| DATABASE_URL | Yes | — | PostgreSQL connection URL |
-| DATABASE_POOL_MAX | No | 10 | Maximum PostgreSQL pool size |
-| REDIS_URL | No | redis://localhost:6379 | Redis connection URL |
-| CORS_ORIGINS | No | http://localhost:3001 | Comma-separated allowed browser origins |
-| LOG_LEVEL | No | info | Pino log level |
+| Variable          | Required | Default                | Description                                                        |
+| ----------------- | -------- | ---------------------- | ------------------------------------------------------------------ |
+| NODE_ENV          | No       | development            | Runtime environment                                                |
+| HOST              | No       | 127.0.0.1              | HTTP bind address; keep loopback until owner authentication exists |
+| PORT              | No       | 3000                   | HTTP port                                                          |
+| API_PREFIX        | No       | api/v1                 | Global API prefix                                                  |
+| DATABASE_URL      | Yes      | —                      | PostgreSQL connection URL                                          |
+| DATABASE_POOL_MAX | No       | 10                     | Maximum PostgreSQL pool size                                       |
+| REDIS_URL         | No       | redis://localhost:6379 | Redis connection URL                                               |
+| CORS_ORIGINS      | No       | http://localhost:3001  | Comma-separated allowed browser origins                            |
+| LOG_LEVEL         | No       | info                   | Pino log level                                                     |
 
 Do not put real platform tokens, passwords or API keys in .env.example, source files, fixtures or logs.
 
@@ -45,6 +45,7 @@ npm run db:migrate
 \`\`\`
 
 The runner:
+
 - creates schema_migrations if it does not exist;
 - acquires a PostgreSQL advisory lock to prevent concurrent migration runs;
 - applies each pending SQL file in its own transaction;

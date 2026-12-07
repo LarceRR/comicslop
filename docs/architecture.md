@@ -12,30 +12,30 @@ Start with a modular monolith. Keep provider-specific HTTP calls and SDK types i
 
 \`\`\`mermaid
 flowchart TD
-  API[HTTP API] --> APP[Application modules]
-  APP --> DOMAIN[Domain rules and contracts]
-  APP --> PORTS[Ports / interfaces]
-  PORTS --> DB[PostgreSQL adapters]
-  PORTS --> QUEUE[BullMQ infrastructure]
-  PORTS --> PROVIDERS[External provider adapters]
-  QUEUE --> REDIS[(Redis)]
-  DB --> POSTGRES[(PostgreSQL)]
-  PROVIDERS --> VK[VK API]
-  PROVIDERS --> META[Instagram API]
-  PROVIDERS --> GEN[Text / image providers]
-  PROVIDERS --> STORAGE[S3-compatible storage]
+API[HTTP API] --> APP[Application modules]
+APP --> DOMAIN[Domain rules and contracts]
+APP --> PORTS[Ports / interfaces]
+PORTS --> DB[PostgreSQL adapters]
+PORTS --> QUEUE[BullMQ infrastructure]
+PORTS --> PROVIDERS[External provider adapters]
+QUEUE --> REDIS[(Redis)]
+DB --> POSTGRES[(PostgreSQL)]
+PROVIDERS --> VK[VK API]
+PROVIDERS --> META[Instagram API]
+PROVIDERS --> GEN[Text / image providers]
+PROVIDERS --> STORAGE[S3-compatible storage]
 \`\`\`
 
 ## Current modules
 
-| Module | Responsibility |
-| --- | --- |
-| Config | Validate required runtime settings once at startup |
-| Health | Separate liveness from PostgreSQL/Redis readiness |
-| Database | Own the PostgreSQL pool and SQL migration runner |
-| Redis | Own the shared Redis connection |
-| Queue | Provide a BullMQ queue with no automatic retries by default |
-| Logging | Emit structured Pino logs and remove query strings from request log URLs |
+| Module   | Responsibility                                                           |
+| -------- | ------------------------------------------------------------------------ |
+| Config   | Validate required runtime settings once at startup                       |
+| Health   | Separate liveness from PostgreSQL/Redis readiness                        |
+| Database | Own the PostgreSQL pool and SQL migration runner                         |
+| Redis    | Own the shared Redis connection                                          |
+| Queue    | Provide a BullMQ queue with no automatic retries by default              |
+| Logging  | Emit structured Pino logs and remove query strings from request log URLs |
 
 ## Dependency rules
 

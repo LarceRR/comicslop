@@ -39,10 +39,7 @@ async function runMigrations(): Promise<void> {
 
     for (const file of files) {
       const id = basename(file, '.sql');
-      const existing = await client.query(
-        'SELECT id FROM schema_migrations WHERE id = $1',
-        [id],
-      );
+      const existing = await client.query('SELECT id FROM schema_migrations WHERE id = $1', [id]);
 
       if (existing.rowCount) {
         process.stdout.write('Already applied: ' + id + '\n');
@@ -67,9 +64,7 @@ async function runMigrations(): Promise<void> {
     process.stdout.write('Database migrations are up to date.\n');
   } finally {
     if (client && lockAcquired) {
-      await client.query('SELECT pg_advisory_unlock($1::bigint)', [
-        MIGRATION_LOCK_ID,
-      ]);
+      await client.query('SELECT pg_advisory_unlock($1::bigint)', [MIGRATION_LOCK_ID]);
     }
 
     client?.release();

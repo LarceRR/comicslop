@@ -3,10 +3,7 @@ import type Redis from 'ioredis';
 import { HealthService } from './health.service';
 
 describe('HealthService', () => {
-  const createService = (
-    databaseQuery: jest.Mock,
-    redisPing: jest.Mock,
-  ): HealthService => {
+  const createService = (databaseQuery: jest.Mock, redisPing: jest.Mock): HealthService => {
     const database = { query: databaseQuery } as unknown as Pool;
     const redis = { ping: redisPing } as unknown as Redis;
 

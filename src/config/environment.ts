@@ -4,7 +4,10 @@ const environmentSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   HOST: z.string().min(1).default('127.0.0.1'),
   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
-  API_PREFIX: z.string().regex(/^[a-zA-Z0-9/_-]+$/).default('api/v1'),
+  API_PREFIX: z
+    .string()
+    .regex(/^[a-zA-Z0-9/_-]+$/)
+    .default('api/v1'),
   DATABASE_URL: z.string().url(),
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(50).default(10),
   REDIS_URL: z
@@ -22,9 +25,7 @@ const environmentSchema = z.object({
     )
     .default('redis://localhost:6379'),
   CORS_ORIGINS: z.string().default('http://localhost:3001'),
-  LOG_LEVEL: z
-    .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
-    .default('info'),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 
 export type Environment = z.infer<typeof environmentSchema>;
