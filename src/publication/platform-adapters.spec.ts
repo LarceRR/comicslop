@@ -35,6 +35,7 @@ function request(mediaCount = 1): PublicationRequest {
 
 describe('platform publication adapters', () => {
   afterEach(() => {
+    jest.useRealTimers();
     jest.restoreAllMocks();
   });
 
@@ -59,6 +60,7 @@ describe('platform publication adapters', () => {
     expect(fetchMock).toHaveBeenCalledTimes(4);
 
     const wallCall = fetchMock.mock.calls[3];
+    if (!wallCall) throw new Error('Expected the final VK wall.post request');
     expect(String(wallCall[0])).toContain('/method/wall.post');
     const wallBody = wallCall[1]?.body as URLSearchParams;
     expect(wallBody.get('owner_id')).toBe('-1234');
@@ -108,18 +110,17 @@ describe('platform publication adapters', () => {
       .mockResolvedValueOnce(response({ status_code: 'FINISHED', status: 'Finished' }))
       .mockResolvedValueOnce(response({ id: 'instagram-post-1', permalink: 'https://instagram.test/p/post-1' }));
 
-    jest.spyOn(global, 'setTimeout').mockImplementation(((callback: TimerHandler) => {
-      if (typeof callback === 'function') callback();
-      return 0 as unknown as ReturnType<typeof setTimeout>;
-    }) as typeof setTimeout);
+    jest.useFakeTimers();
 
     const adapter = new InstagramPublicationAdapter({
       get: (key: string) => key === 'META_GRAPH_API_VERSION' ? 'v27.0' : undefined,
     } as never);
-    const result = await adapter.publish(request(), {
+    const pending = adapter.publish(request(), {
       accessToken: 'instagram-owner-token',
       externalId: '17841400000000000',
     });
+    await jest.advanceTimersByTimeAsync(3_000);
+    const result = await pending;
 
     expect(result.externalPostId).toBe('instagram-post-1');
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/17841400000000000/media');
