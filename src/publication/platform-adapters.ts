@@ -5,6 +5,7 @@ import type {
   PlatformPublicationAdapter,
   PublicationRequest,
   PublicationResult,
+  PlatformCredentials,
 } from './publication.types';
 import {
   PublicationAdapterError,
@@ -176,9 +177,10 @@ export class VkPublicationAdapter implements PlatformPublicationAdapter {
     return issues;
   }
 
-  async publish(request: PublicationRequest, accessToken?: string): Promise<PublicationResult> {
+  async publish(request: PublicationRequest, credentials?: PlatformCredentials): Promise<PublicationResult> {
+    const accessToken = credentials?.accessToken;
     if (!accessToken) throw new PublicationAdapterError('VK access token is unavailable', 'needs_reauth');
-    const groupId = this.config.get<string>('VK_GROUP_ID');
+    const groupId = credentials.externalId ?? this.config.get<string>('VK_GROUP_ID');
     if (!groupId || !/^\d+$/.test(groupId)) {
       throw new PublicationAdapterError('VK_GROUP_ID must be a numeric community ID', 'permanent');
     }
@@ -340,8 +342,9 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
   }
 
   async publish(request: PublicationRequest, accessToken?: string): Promise<PublicationResult> {
+    const accessToken = credentials?.accessToken;
     if (!accessToken) throw new PublicationAdapterError('Instagram access token is unavailable', 'needs_reauth');
-    const accountId = this.config.get<string>('INSTAGRAM_ACCOUNT_ID');
+    const accountId = credentials.externalId;
     if (!accountId) throw new PublicationAdapterError('INSTAGRAM_ACCOUNT_ID is not configured', 'permanent');
     const baseUrl = 'https://graph.instagram.com/' +
       this.config.get<string>('META_GRAPH_API_VERSION', 'v27.0');

@@ -46,11 +46,16 @@ export interface PlatformCapabilities {
   requiresPublicMediaUrls: boolean;
 }
 
+export interface PlatformCredentials {
+  accessToken: string;
+  externalId?: string;
+}
+
 export interface PlatformPublicationAdapter {
   readonly provider: PublicationProvider;
   readonly capabilities: PlatformCapabilities;
   validate(request: PublicationRequest): string[];
-  publish(request: PublicationRequest, accessToken?: string): Promise<PublicationResult>;
+  publish(request: PublicationRequest, credentials?: PlatformCredentials): Promise<PublicationResult>;
 }
 
 export type PublicationFailureKind = 'retryable' | 'permanent' | 'needs_reauth' | 'ambiguous';

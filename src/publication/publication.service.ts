@@ -262,7 +262,7 @@ export class PublicationService {
       const credentials = this.mode === 'live'
         ? await this.social.getCredentials(delivery.provider as SocialProvider)
         : undefined;
-      const result = await adapter.publish(request, credentials?.accessToken);
+      const result = await adapter.publish(request, credentials);
       await this.database.query(
         "UPDATE publication_attempts SET status = 'succeeded', metadata = $2::jsonb, finished_at = now() WHERE id = $1",
         [attemptId, JSON.stringify(result.metadata)],
