@@ -1,4 +1,5 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import type { CanActivate, ExecutionContext } from '@nestjs/common';
 import type { Request } from 'express';
 import { OwnerAuthService } from './owner-auth.service';
 
@@ -24,7 +25,7 @@ function readCookie(header: string | undefined, name: string): string | undefine
 
 @Injectable()
 export class OwnerSessionGuard implements CanActivate {
-  constructor(private readonly auth: OwnerAuthService) {}
+  constructor(@Inject(OwnerAuthService) private readonly auth: OwnerAuthService) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<OwnerRequest>();

@@ -11,7 +11,8 @@ import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'node:crypto';
 import type { Pool } from 'pg';
 import { DATABASE_POOL } from '../infrastructure/database/database.constants';
-import { decryptJson, encryptJson, hashOpaqueToken, type EncryptedPayload } from '../security/crypto';
+import { decryptJson, encryptJson, hashOpaqueToken } from '../security/crypto';
+import type { EncryptedPayload } from '../security/crypto';
 
 export type SocialProvider = 'vk' | 'instagram';
 export interface SocialCredentials {
@@ -75,7 +76,7 @@ async function parseJson<T>(response: Response): Promise<T> {
 export class SocialConnectionsService {
   constructor(
     @Inject(DATABASE_POOL) private readonly database: Pool,
-    private readonly config: ConfigService,
+    @Inject(ConfigService) private readonly config: ConfigService,
   ) {}
 
   async startOAuth(provider: SocialProvider, sessionHash: string, replaceExisting: boolean) {

@@ -14,7 +14,7 @@ export interface OwnerSession {
 export class OwnerAuthService {
   constructor(
     @Inject(DATABASE_POOL) private readonly database: Pool,
-    private readonly config: ConfigService,
+    @Inject(ConfigService) private readonly config: ConfigService,
   ) {}
 
   async createSession(password: string): Promise<{ token: string; expiresAt: string }> {

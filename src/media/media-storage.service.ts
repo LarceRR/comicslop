@@ -1,11 +1,12 @@
 import {
+  Inject,
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 
 export interface StoredMedia {
   key: string;
@@ -35,7 +36,7 @@ function signingKey(secret: string, date: string, region: string): Buffer {
 
 @Injectable()
 export class MediaStorageService {
-  constructor(private readonly config: ConfigService) {}
+  constructor(@Inject(ConfigService) private readonly config: ConfigService) {}
 
   get driver(): 'local' | 'r2' {
     return this.config.get<'local' | 'r2'>('MEDIA_DRIVER', 'local');
@@ -137,7 +138,7 @@ export class MediaStorageService {
     const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
     const dateStamp = amzDate.slice(0, 8);
     const payloadHash = body ? sha256(body) : sha256('');
-    const canonicalHeaders = 'content-type:' + (method === 'PUT' ? contentType : '') + '\n' +
+    const canonicalHeaders = (method === 'PUT' ? 'content-type:' + contentType + '\n' : '') +
       'host:' + url.host + '\n' +
       'x-amz-content-sha256:' + payloadHash + '\n' +
       'x-amz-date:' + amzDate + '\n';

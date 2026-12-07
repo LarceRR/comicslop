@@ -1,11 +1,13 @@
-import { Controller, Delete, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
-import { OwnerRequest, OwnerSessionGuard } from '../owner/owner-session.guard';
-import { SocialConnectionsService, SocialProvider } from './social-connections.service';
+import { Controller, Delete, Get, Inject, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { OwnerSessionGuard } from '../owner/owner-session.guard';
+import type { OwnerRequest } from '../owner/owner-session.guard';
+import { SocialConnectionsService } from './social-connections.service';
+import type { SocialProvider } from './social-connections.service';
 
 @Controller('connections')
 @UseGuards(OwnerSessionGuard)
 export class SocialController {
-  constructor(private readonly connections: SocialConnectionsService) {}
+  constructor(@Inject(SocialConnectionsService) private readonly connections: SocialConnectionsService) {}
 
   @Get()
   list() {

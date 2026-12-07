@@ -70,7 +70,7 @@ export function inspectImage(buffer: Buffer): ImageMetadata {
 export class MediaService {
   constructor(
     @Inject(DATABASE_POOL) private readonly database: Pool,
-    private readonly storage: MediaStorageService,
+    @Inject(MediaStorageService) private readonly storage: MediaStorageService,
   ) {}
 
   async addSlide(contentId: string, position: number, base64: string) {

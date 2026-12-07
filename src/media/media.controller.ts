@@ -1,11 +1,11 @@
-import { Body, Controller, Delete, Get, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Inject, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { OwnerSessionGuard } from '../owner/owner-session.guard';
 import { MediaService } from './media.service';
 
 @Controller('media')
 export class MediaController {
-  constructor(private readonly media: MediaService) {}
+  constructor(@Inject(MediaService) private readonly media: MediaService) {}
 
   @Get('public/:assetId')
   async publicAsset(
