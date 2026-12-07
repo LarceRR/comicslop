@@ -214,7 +214,7 @@ export class VkPublicationAdapter implements PlatformPublicationAdapter {
           signal: AbortSignal.timeout(90_000),
         });
       } catch (error) {
-        throw new PublicationAdapterError(safeProviderMessage(error), 'retryable');
+        throw new PublicationAdapterError(safeProviderMessage(error), 'retryable', 'transport');
       }
       if (!uploadResponse.ok) {
         throw classifyHttpFailure(uploadResponse.status, 'VK photo upload failed');
@@ -272,7 +272,25 @@ export class VkPublicationAdapter implements PlatformPublicationAdapter {
         guid: request.idempotencyKey,
       });
     }
-    const result = await parseVkResponse<VkWallPost>(response);
+    let result: VkWallPost;
+    try {
+      result = await parseVkResponse<VkWallPost>(response);
+    } catch (error) {
+      if (
+        error instanceof PublicationAdapterError &&
+        error.kind === 'retryable' &&
+        Number(error.providerCode) >= 500
+      ) {
+        throw new PublicationAdapterError(
+          error.message,
+          'ambiguous',
+          'wall_post_http_5xx',
+          undefined,
+          { guid: request.idempotencyKey },
+        );
+      }
+      throw error;
+    }
     if (!result.post_id) {
       throw new PublicationAdapterError('VK wall.post did not return post_id', 'ambiguous', 'missing_post_id', undefined, {
         guid: request.idempotencyKey,
@@ -440,7 +458,11 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
         form,
       );
     } catch (error) {
-      if (error instanceof PublicationAdapterError && error.kind === 'retryable') {
+      if (
+        error instanceof PublicationAdapterError &&
+        error.kind === 'retryable' &&
+        (error.providerCode === 'transport' || Number(error.providerCode) >= 500)
+      ) {
         throw new PublicationAdapterError(
           error.message,
           'ambiguous',

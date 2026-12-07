@@ -34,6 +34,7 @@ export interface SocialConnectionSummary {
 interface OAuthStateRow { replace_existing: boolean; }
 interface VkTokenResponse {
   access_token?: string;
+  expires_in?: number;
   user_id?: number;
   expires_in?: number;
   error?: string;
@@ -273,7 +274,10 @@ export class SocialConnectionsService {
     longUrl.searchParams.set('client_secret', required(this.config, 'META_APP_SECRET'));
     longUrl.searchParams.set('access_token', shortToken.access_token);
     const longToken = await parseJson<MetaTokenResponse>(await fetch(longUrl, { signal: AbortSignal.timeout(15_000) }));
-    const accessToken = longToken.access_token ?? shortToken.access_token;
+    if (!longToken.access_token || !Number.isInteger(longToken.expires_in) || (longToken.expires_in ?? 0) <= 0) {
+      throw new BadRequestException('Instagram did not return a valid long-lived access token and expiry');
+    }
+    const accessToken = longToken.access_token;
     const version = this.config.get<string>('META_GRAPH_API_VERSION', 'v27.0');
     const identityUrl = new URL('https://graph.instagram.com/' + version + '/me');
     identityUrl.searchParams.set('fields', 'user_id,username');
@@ -285,7 +289,7 @@ export class SocialConnectionsService {
       externalId,
       displayName: identity.username ? '@' + identity.username : 'Instagram ' + externalId,
       scopes: shortToken.permissions ?? ['instagram_business_basic', 'instagram_business_content_publish'],
-      expiresAt: new Date(Date.now() + 60 * 24 * 60 * 60_000),
+      expiresAt: new Date(Date.now() + longToken.expires_in * 1000),
       credentials: { accessToken, tokenType: 'instagram' as const },
     };
   }
@@ -323,16 +327,24 @@ export class SocialConnectionsService {
     const url = new URL('https://graph.instagram.com/refresh_access_token');
     url.searchParams.set('grant_type', 'ig_refresh_token');
     url.searchParams.set('access_token', credentials.accessToken);
-    const refreshed = await parseJson<MetaTokenResponse>(await fetch(url, { signal: AbortSignal.timeout(15_000) }));
-    if (!refreshed.access_token) {
-      await this.markNeedsReauth('instagram', refreshed.error_message ?? 'Instagram token refresh failed');
+    let refreshed: MetaTokenResponse;
+    try {
+      refreshed = await parseJson<MetaTokenResponse>(
+        await fetch(url, { signal: AbortSignal.timeout(15_000) }),
+      );
+    } catch {
+      await this.markNeedsReauth('instagram', 'Instagram token refresh was rejected');
+      throw new UnauthorizedException('Instagram authorization needs to be renewed');
+    }
+    if (!refreshed.access_token || !Number.isInteger(refreshed.expires_in) || (refreshed.expires_in ?? 0) <= 0) {
+      await this.markNeedsReauth('instagram', 'Instagram token refresh returned no valid expiry');
       throw new UnauthorizedException('Instagram authorization needs to be renewed');
     }
     const next = { accessToken: refreshed.access_token, tokenType: 'instagram' as const };
     const encrypted = encryptJson(next, this.config.get<string>('TOKEN_ENCRYPTION_KEY'));
     await this.database.query(
-      "UPDATE social_connections SET encrypted_credentials = $1::jsonb, token_expires_at = now() + interval '60 days', last_validated_at = now(), updated_at = now() WHERE provider = 'instagram' AND status = 'connected'",
-      [JSON.stringify(encrypted)],
+      'UPDATE social_connections SET encrypted_credentials = $1::jsonb, token_expires_at = $2::timestamptz, last_validated_at = now(), updated_at = now() WHERE provider = \'instagram\' AND status = \'connected\'',
+      [JSON.stringify(encrypted), new Date(Date.now() + refreshed.expires_in * 1000).toISOString()],
     );
     await this.database.query(
       'INSERT INTO audit_events (event_type, subject_type, subject_id) VALUES ($1, $2, $3)',

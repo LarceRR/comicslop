@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   HttpException,
   Inject,
@@ -353,7 +354,7 @@ export class PublicationService {
     },
   ) {
     if (input.outcome !== 'published' && input.outcome !== 'not_published') {
-      throw new ConflictException('Outcome must be published or not_published');
+      throw new BadRequestException('Outcome must be published or not_published');
     }
     const note = typeof input.note === 'string' ? input.note.trim().slice(0, 500) : '';
     if (input.outcome === 'published' && (
@@ -361,17 +362,20 @@ export class PublicationService {
       input.externalPostId.trim().length < 1 ||
       input.externalPostId.length > 200
     )) {
-      throw new ConflictException('A provider post ID is required to confirm a published result');
+      throw new BadRequestException('A provider post ID is required to confirm a published result');
+    }
+    if (input.outcome === 'not_published' && note.length < 10) {
+      throw new BadRequestException('Describe how you verified that the provider did not publish this delivery');
     }
     if (input.permalink) {
       let url: URL;
       try {
         url = new URL(input.permalink);
       } catch {
-        throw new ConflictException('Permalink must be a valid HTTPS URL');
+        throw new BadRequestException('Permalink must be a valid HTTPS URL');
       }
       if (url.protocol !== 'https:' || url.username || url.password) {
-        throw new ConflictException('Permalink must be a valid HTTPS URL without embedded credentials');
+        throw new BadRequestException('Permalink must be a valid HTTPS URL without embedded credentials');
       }
     }
 
@@ -381,7 +385,7 @@ export class PublicationService {
       await client.query('BEGIN');
       const status = input.outcome === 'published' ? 'published' : 'queued';
       const updated = await client.query<{ distribution_id: string }>(
-        'UPDATE publication_deliveries SET status = $2, external_post_id = CASE WHEN $2 = \\'published\\' THEN $3 ELSE external_post_id END, permalink = CASE WHEN $4::boolean THEN $5 ELSE permalink END, published_at = CASE WHEN $2 = \\'published\\' THEN now() ELSE NULL END, last_error = NULL, next_retry_at = NULL, provider_metadata = provider_metadata || $6::jsonb, updated_at = now() WHERE id = $1 AND status = \\'unknown\\' RETURNING distribution_id',
+        `UPDATE publication_deliveries SET status = $2, external_post_id = COALESCE($3, external_post_id), permalink = CASE WHEN $4::boolean THEN $5 ELSE permalink END, published_at = CASE WHEN $2 = 'published' THEN now() ELSE published_at END, last_error = NULL, next_retry_at = NULL, provider_metadata = provider_metadata || $6::jsonb, updated_at = now() WHERE id = $1 AND status = 'unknown' RETURNING distribution_id`,
         [
           deliveryId,
           status,
