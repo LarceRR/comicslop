@@ -9,8 +9,6 @@ import {
 import { ConfigService } from '@nestjs/config';
 import type { Pool, PoolClient } from 'pg';
 import { DATABASE_POOL } from '../infrastructure/database/database.constants';
-import { COMIC_QUEUE } from '../infrastructure/queue/queue.constants';
-import type { Queue } from 'bullmq';
 import { MediaService } from '../media/media.service';
 import { comicStorySchema } from './story.schema';
 import {
@@ -83,7 +81,6 @@ function safeErrorMessage(error: unknown): string {
 export class ProductionService {
   constructor(
     @Inject(DATABASE_POOL) private readonly database: Pool,
-    @Inject(COMIC_QUEUE) private readonly queue: Queue,
     @Inject(TEXT_GENERATION_PROVIDER) private readonly textProvider: TextGenerationProvider,
     @Inject(IMAGE_GENERATION_PROVIDER) private readonly imageProvider: ImageGenerationProvider,
     @Inject(MediaService) private readonly media: MediaService,
@@ -235,7 +232,7 @@ export class ProductionService {
       "UPDATE generation_runs SET status = 'running', started_at = COALESCE(started_at, now()), updated_at = now() WHERE id = $1 AND status = 'queued' RETURNING id, request_key, quota_date, quota_consumed, status, current_stage, brief, story, diagnostics, error_message, created_at, started_at, completed_at, updated_at",
       [runId],
     );
-    let run = claimed.rows[0];
+    const run = claimed.rows[0];
     if (!run) return;
 
     try {
@@ -310,7 +307,8 @@ export class ProductionService {
         async () => {
           const existing = await this.media.listSlides(contentId);
           const positions = new Set(existing.map((asset) => asset.position));
-          for (const panel of finalStory.panels) {
+          const orderedPanels = finalStory.panels.slice().sort((a, b) => a.order - b.order);
+          for (const panel of orderedPanels) {
             const position = panel.order - 1;
             if (positions.has(position)) continue;
             const generated = await this.imageProvider.generateImage(panel.imagePrompt);
@@ -329,7 +327,7 @@ export class ProductionService {
         async () => {
           const slides = await this.media.listSlides(contentId);
           const actualPositions = slides.map((slide) => slide.position).sort((a, b) => a - b);
-          const expectedPositions = finalStory.panels.map((panel) => panel.order - 1);
+          const expectedPositions = finalStory.panels.slice().sort((a, b) => a.order - b.order).map((panel) => panel.order - 1);
           if (JSON.stringify(actualPositions) !== JSON.stringify(expectedPositions)) {
             throw new Error('Visual QA failed: generated media does not match the ordered story panels');
           }
