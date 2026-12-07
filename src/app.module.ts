@@ -7,7 +7,7 @@ import { DatabaseModule } from './infrastructure/database/database.module';
 import { QueueModule } from './infrastructure/queue/queue.module';
 import { RedisModule } from './infrastructure/redis/redis.module';
 import { OwnerModule } from './owner/owner.module';
-import { ProductionModule } from './production/production.root.module';
+import { ProductionModule } from './production/production.module';
 
 @Module({
   imports: [
