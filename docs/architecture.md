@@ -2,59 +2,86 @@
 
 ## Product boundary
 
-comicslop is a private application operated by one owner.
+comicslop is a private single-owner modular monolith. It does not contain author accounts, workspaces, memberships, invitations, public registration or tenant IDs. Owner login and social OAuth are separate.
 
-There is deliberately no multi-tenant ownership model: no author accounts, workspaces, memberships, invitations, public registration or tenant IDs. The owner's application login and social-provider OAuth are separate concerns. Private owner authentication and social connections are implemented in a later slice.
+## Runtime topology
 
-## Architectural style
-
-Start with a modular monolith. Keep provider-specific HTTP calls and SDK types inside infrastructure adapters. Domain and application services must depend on contracts, not on VK, Meta, Qwen, Redis or storage SDKs.
-
-\`\`\`mermaid
+```mermaid
 flowchart TD
-API[HTTP API] --> APP[Application modules]
-APP --> DOMAIN[Domain rules and contracts]
-APP --> PORTS[Ports / interfaces]
-PORTS --> DB[PostgreSQL adapters]
-PORTS --> QUEUE[BullMQ infrastructure]
-PORTS --> PROVIDERS[External provider adapters]
-QUEUE --> REDIS[(Redis)]
-DB --> POSTGRES[(PostgreSQL)]
-PROVIDERS --> VK[VK API]
-PROVIDERS --> META[Instagram API]
-PROVIDERS --> GEN[Text / image providers]
-PROVIDERS --> STORAGE[S3-compatible storage]
-\`\`\`
+  OWNER[Owner browser] --> API[NestJS API]
+  API --> AUTH[Owner access]
+  API --> PROD[Production pipeline]
+  API --> SOCIAL[Social connections]
+  API --> MEDIA[Media service]
+  PROD --> PG[(PostgreSQL)]
+  PROD --> OUTBOX[Durable outbox]
+  OUTBOX --> REDIS[(Redis / BullMQ)]
+  REDIS --> WORKER[Background worker]
+  WORKER --> TEXT[Text provider: mock / Qwen]
+  WORKER --> IMAGE[Image provider: mock / Qwen]
+  WORKER --> QA[Story + visual QA]
+  QA --> DIST[Distribution fan-out]
+  DIST --> VK[VK adapter]
+  DIST --> IG[Instagram adapter]
+  MEDIA --> STORAGE[Local / S3-compatible R2]
+  SOCIAL --> TOKENS[Encrypted credentials]
+  TOKENS --> PG
+```
 
-## Current modules
+## Modules
 
-| Module   | Responsibility                                                           |
-| -------- | ------------------------------------------------------------------------ |
-| Config   | Validate required runtime settings once at startup                       |
-| Health   | Separate liveness from PostgreSQL/Redis readiness                        |
-| Database | Own the PostgreSQL pool and SQL migration runner                         |
-| Redis    | Own the shared Redis connection                                          |
-| Queue    | Provide a BullMQ queue with no automatic retries by default              |
-| Logging  | Emit structured Pino logs and remove query strings from request log URLs |
+| Module | Responsibility |
+| --- | --- |
+| Config | Startup validation and optional provider settings |
+| Owner | Password verification, hashed session tokens, HttpOnly cookie and revocation |
+| Social | Owner-bound one-time OAuth state, encrypted tokens, scopes, expiry, disconnect and reauthorization |
+| Production | Generation runs, stage history, deterministic story QA, provider adapters and content assembly |
+| Scheduler | Owner timezone, active days, time window, daily quota and pause/resume |
+| Media | Image signature/dimension validation, ordered assets, private retrieval, signed public URLs and local/R2 storage |
+| Publication | Distribution fan-out, destination state machine, attempts, idempotency, retries and ambiguous-result reconciliation |
+| Queue runtime | PostgreSQL outbox dispatch, BullMQ worker, stale-run recovery and queue-loss reconciliation |
+| Health | Liveness and PostgreSQL/Redis readiness |
 
-## Dependency rules
+## Generation and publication sequence
 
-1. Controllers translate HTTP into application calls; they do not contain business rules.
-2. Application services orchestrate domain behavior and depend on interfaces.
-3. Domain code must not import NestJS, the PostgreSQL driver, BullMQ, Redis clients or provider SDKs.
-4. Infrastructure modules implement adapters and expose narrow providers.
-5. External credentials are read from runtime environment/secret storage only. They are never committed or returned by API endpoints.
-6. PostgreSQL is the durable source of truth. Redis/BullMQ is execution infrastructure, not the only record of a generation or publication.
-7. Queue jobs use one attempt unless a specific handler opts into retries after defining its idempotency and ambiguous-outcome behavior.
+```mermaid
+sequenceDiagram
+  participant O as Owner
+  participant A as API
+  participant D as PostgreSQL
+  participant Q as BullMQ
+  participant W as Worker
+  participant P as Providers
+  participant S as Social APIs
+  O->>A: Create run + Idempotency-Key
+  A->>D: Atomically reserve one quota unit and write outbox
+  A-->>O: Run ID
+  D->>Q: Outbox dispatcher enqueues stable job
+  Q->>W: Generation job
+  W->>P: Draft, critique, revise and generate images
+  W->>D: Persist stages, story, assets and QA
+  W->>D: Create one distribution and destination deliveries
+  D->>Q: Outbox dispatcher enqueues each delivery
+  Q->>W: Destination-specific publish jobs
+  W->>S: Official provider API
+  S-->>W: External post IDs / normalized errors
+  W->>D: Persist attempts and delivery status
+```
 
-## Runtime and operations
+## Key invariants
 
-- The liveness route reports whether the process can answer requests.
-- The readiness route checks PostgreSQL and Redis independently and bounds each probe duration.
-- SQL migrations are ordered, tracked in schema_migrations, serialized with a PostgreSQL advisory lock and applied transactionally.
-- Request logs do not include query strings; authorization, cookie and API-key headers are redacted.
-- Optional provider credentials are not part of this foundation's startup requirements. Missing provider configuration must be represented as an unavailable integration by the module that owns it, not by crashing unrelated modules.
+- One accepted logical comic generation reserves exactly one quota unit. Retries and platform fan-out do not consume additional units.
+- The default quota is four per owner-local calendar day; timezone is an IANA identifier.
+- A ready comic creates one distribution and one delivery for each currently connected destination. Delivery outcomes are independent.
+- PostgreSQL is the source of truth. Redis queue loss is reconciled from the outbox and durable run/delivery state.
+- A provider publish timeout or worker interruption after submission is ambiguous. It becomes unknown and requires owner reconciliation; it is never blindly replayed.
+- Social tokens are authenticated-encrypted at rest. Raw tokens and OAuth query values are excluded from request logs.
+- Missing external credentials do not prevent mock-mode startup, migrations or deterministic CI.
 
-## Persistence boundary
+## Dependency direction
 
-The first migration adds a small system_settings table for persistent owner-level settings. It does not introduce user, workspace or social-connection tables. Product data models are added with the relevant feature issues after their contracts are agreed.
+Controllers translate HTTP requests. Application services own orchestration and state transitions. Provider HTTP details remain in adapters. PostgreSQL owns durable state; BullMQ is only an execution mechanism. Do not add a user/workspace tenancy abstraction.
+
+## Deployment assumptions
+
+Run API and worker in a trusted private network. Configure HTTPS public media delivery for Instagram, a private database, Redis, persistent object storage, owner password hash and a 32-byte encryption key. See the runbook for backups, restore, retention and recovery.
