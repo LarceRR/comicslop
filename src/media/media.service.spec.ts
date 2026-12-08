@@ -52,6 +52,7 @@ describe('MediaService storage lifecycle', () => {
       query: jest.fn()
         .mockResolvedValueOnce({ rows: [{ id: 'intent-1', storage_driver: 'local', storage_key: 'orphan.png' }] })
         .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [] })
         .mockResolvedValueOnce({ rows: [{ id: 'asset-1', storage_driver: 'r2', storage_key: 'content/asset.png' }] })
         .mockResolvedValueOnce({ rows: [] }),
     };
