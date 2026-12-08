@@ -178,10 +178,10 @@ export class MediaService {
     );
     let removedIntents = 0;
     for (const intent of intents.rows) {
-      await this.database.query('UPDATE media_storage_intents SET status = \'deleting\' WHERE id = $1', [intentId]);
+      await this.database.query('UPDATE media_storage_intents SET status = \'deleting\' WHERE id = $1', [intent.id]);
       try {
         await this.storage.remove(intent.storage_key, intent.storage_driver);
-        await this.database.query('DELETE FROM media_storage_intents WHERE id = $1', [intentId]);
+        await this.database.query('DELETE FROM media_storage_intents WHERE id = $1', [intent.id]);
         removedIntents += 1;
       } catch {
         // Preserve the intent so the next worker cycle can retry cleanup.
