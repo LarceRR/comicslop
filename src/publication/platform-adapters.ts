@@ -329,7 +329,7 @@ export class VkPublicationAdapter implements PlatformPublicationAdapter {
 export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
   readonly provider: PublicationProvider = 'instagram';
   readonly capabilities: PlatformCapabilities = {
-    imageMimeTypes: ['image/jpeg', 'image/png'],
+    imageMimeTypes: ['image/jpeg'],
     minimumImages: 1,
     maximumImages: 10,
     supportsCarousel: true,
