@@ -33,19 +33,27 @@ describe('PostgreSQL integration', () => {
       throw new Error('Database pool was not initialized');
     }
 
-    const migration = await pool.query('SELECT id FROM schema_migrations WHERE id = $1', [
+    const migrationIds = [
       '0001_create_system_settings',
-    ]);
-    const table = await pool.query("SELECT to_regclass('public.system_settings') AS table_name");
-    const columns = await pool.query(
-      'SELECT column_name FROM information_schema.columns ' +
-        "WHERE table_schema = 'public' AND table_name = 'system_settings'",
+      '0002_single_owner_platform',
+      '0003_production_outbox',
+      '0004_publication_resilience',
+      '0005_generation_worker_recovery',
+      '0006_media_storage_cleanup',
+    ];
+    const migrations = await pool.query('SELECT id FROM schema_migrations WHERE id = ANY($1::text[])', [migrationIds]);
+    const tables = await pool.query(
+      'SELECT name, to_regclass(\'public.\' || name) AS table_name FROM unnest($1::text[]) AS name',
+      [['system_settings', 'owner_sessions', 'oauth_states', 'social_connections', 'generation_runs', 'generation_stage_runs', 'content_items', 'media_assets', 'media_storage_intents', 'distributions', 'publication_deliveries', 'publication_attempts', 'job_outbox']],
+    );
+    const forbidden = await pool.query(
+      'SELECT name, to_regclass(\'public.\' || name) AS table_name FROM unnest($1::text[]) AS name',
+      [['users', 'workspaces', 'workspace_members', 'invitations']],
     );
 
-    expect(migration.rowCount).toBe(1);
-    expect(table.rows[0]?.table_name).toBe('system_settings');
-    expect(columns.rows.map((row) => row.column_name)).not.toContain('workspace_id');
-    expect(columns.rows.map((row) => row.column_name)).not.toContain('user_id');
+    expect(migrations.rows.map((row) => row.id).sort()).toEqual(migrationIds.slice().sort());
+    expect(tables.rows.every((row) => row.table_name !== null)).toBe(true);
+    expect(forbidden.rows.every((row) => row.table_name === null)).toBe(true);
   });
 
   it('persists owner-level JSON settings', async () => {
