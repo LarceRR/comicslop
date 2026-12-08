@@ -108,7 +108,7 @@ export class MediaService {
     try {
       stored = await this.storage.put(key, bytes, metadata.mimeType);
     } catch (error) {
-      await this.database.query('UPDATE media_storage_intents SET status = \'deleting\' WHERE id = $1', [intent.id]);
+      await this.database.query('UPDATE media_storage_intents SET status = \'deleting\' WHERE id = $1', [intentId]);
       throw error;
     }
     const checksum = createHash('sha256').update(bytes).digest('hex');
@@ -135,7 +135,7 @@ export class MediaService {
       };
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
-      await this.database.query('UPDATE media_storage_intents SET status = \'deleting\' WHERE id = $1', [intent.id]);
+      await this.database.query('UPDATE media_storage_intents SET status = \'deleting\' WHERE id = $1', [intentId]);
       throw error;
     } finally {
       client.release();
@@ -178,10 +178,10 @@ export class MediaService {
     );
     let removedIntents = 0;
     for (const intent of intents.rows) {
-      await this.database.query('UPDATE media_storage_intents SET status = \'deleting\' WHERE id = $1', [intent.id]);
+      await this.database.query('UPDATE media_storage_intents SET status = \'deleting\' WHERE id = $1', [intentId]);
       try {
         await this.storage.remove(intent.storage_key, intent.storage_driver);
-        await this.database.query('DELETE FROM media_storage_intents WHERE id = $1', [intent.id]);
+        await this.database.query('DELETE FROM media_storage_intents WHERE id = $1', [intentId]);
         removedIntents += 1;
       } catch {
         // Preserve the intent so the next worker cycle can retry cleanup.
