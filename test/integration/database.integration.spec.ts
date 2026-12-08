@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
+import { ConfigService } from '@nestjs/config';
+import { ProductionService } from '../../src/production/production.service';
 
 describe('PostgreSQL integration', () => {
   let pool: Pool | undefined;
@@ -54,6 +56,57 @@ describe('PostgreSQL integration', () => {
     expect(migrations.rows.map((row) => row.id).sort()).toEqual(migrationIds.slice().sort());
     expect(tables.rows.every((row) => row.table_name !== null)).toBe(true);
     expect(forbidden.rows.every((row) => row.table_name === null)).toBe(true);
+  });
+
+
+  it('reserves the daily quota atomically under concurrent requests and reuses an idempotency key', async () => {
+    if (!pool) throw new Error('Database pool was not initialized');
+    const original = await pool.query<{ timezone: string; daily_quota: number; paused: boolean }>(
+      'SELECT timezone, daily_quota, paused FROM generation_schedule_settings WHERE singleton = true',
+    );
+    const previous = original.rows[0];
+    if (!previous) throw new Error('Schedule settings row was not initialized');
+    const prefix = 'quota-concurrency-' + randomUUID();
+    const config = new ConfigService({});
+    const service = new ProductionService(
+      pool, {} as never, {} as never, {} as never, {} as never, {} as never, config,
+    );
+    await pool.query("UPDATE generation_schedule_settings SET timezone = 'UTC', daily_quota = 1, paused = false WHERE singleton = true");
+    try {
+      const brief = 'Create one valid comic for the quota concurrency test.';
+      const results = await Promise.allSettled([
+        service.createRun(brief, prefix + '-a'),
+        service.createRun(brief, prefix + '-b'),
+      ]);
+      const accepted = results.filter((result) => result.status === 'fulfilled');
+      const rejected = results.filter((result) => result.status === 'rejected');
+      expect(accepted).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      if (rejected[0]?.status === 'rejected') {
+        expect(rejected[0].reason.getStatus()).toBe(429);
+      }
+      const acceptedRun = accepted[0];
+      if (acceptedRun?.status !== 'fulfilled') throw new Error('Expected one accepted generation');
+      const reused = await service.createRun(brief, acceptedRun.value.run.requestKey);
+      expect(reused.reused).toBe(true);
+      await expect(service.createRun(brief + ' with a different story', acceptedRun.value.run.requestKey))
+        .rejects.toMatchObject({ status: 409 });
+      const count = await pool.query<{ count: string }>(
+        'SELECT count(*)::text AS count FROM generation_runs WHERE request_key LIKE $1',
+        [prefix + '%'],
+      );
+      expect(count.rows[0]?.count).toBe('1');
+    } finally {
+      await pool.query(
+        'DELETE FROM job_outbox WHERE aggregate_id IN (SELECT id FROM generation_runs WHERE request_key LIKE $1)',
+        [prefix + '%'],
+      );
+      await pool.query('DELETE FROM generation_runs WHERE request_key LIKE $1', [prefix + '%']);
+      await pool.query(
+        'UPDATE generation_schedule_settings SET timezone = $1, daily_quota = $2, paused = $3 WHERE singleton = true',
+        [previous.timezone, previous.daily_quota, previous.paused],
+      );
+    }
   });
 
   it('persists owner-level JSON settings', async () => {
