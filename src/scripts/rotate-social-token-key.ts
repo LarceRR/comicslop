@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import { Pool } from 'pg';
 import { decryptJson, encryptJson, type EncryptedPayload } from '../security/crypto';
 
