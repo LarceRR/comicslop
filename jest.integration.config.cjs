@@ -6,6 +6,15 @@ module.exports = {
   roots: ['<rootDir>/test'],
   testRegex: '.*\\.integration\\.spec\\.ts$',
   testPathIgnorePatterns: ['/node_modules/', '/dist/'],
-  moduleNameMapper: {},
+  moduleNameMapper: {
+    '^@nestjs/common
+  collectCoverage: false,
+};
+: '<rootDir>/test/mocks/nest-common.ts',
+    '^@nestjs/config
+  collectCoverage: false,
+};
+: '<rootDir>/test/mocks/nest-config.ts',
+  },
   collectCoverage: false,
 };

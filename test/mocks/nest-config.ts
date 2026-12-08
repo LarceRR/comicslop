@@ -1,7 +1,8 @@
 export class ConfigService {
+  constructor(private readonly values: Record<string, unknown> = {}) {}
+
   get<T = unknown>(key: string, defaultValue?: T): T | undefined {
-    void key;
-    return defaultValue;
+    return (this.values[key] as T | undefined) ?? defaultValue;
   }
 
   getOrThrow<T = unknown>(key: string): T {
