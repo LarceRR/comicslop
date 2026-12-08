@@ -16,7 +16,7 @@ Generate the token encryption key:
 openssl rand -base64 32
 ```
 
-Set the outputs as OWNER_PASSWORD_HASH and TOKEN_ENCRYPTION_KEY in the deployment secret store. The encryption key must decode to exactly 32 bytes. Keep a protected backup of it: without it existing social credentials cannot be decrypted.
+Set the outputs as OWNER_PASSWORD_HASH and TOKEN_ENCRYPTION_KEY in the deployment secret store. The encryption key must decode to exactly 32 bytes. Keep a protected backup of it: without it existing social credentials cannot be decrypted. Key rotation is supported through the offline CLI described below.
 
 Login with POST /api/v1/owner/session. The response sets an HttpOnly, SameSite=Lax cookie. Do not expose the API without TLS and owner authentication.
 
@@ -61,3 +61,12 @@ GET /api/v1/production/schedule returns the current timezone, active days, time 
 5. Only after owner OAuth and media URL checks, switch SOCIAL_PROVIDER_MODE=live and publish to dedicated test destinations.
 
 Never use a production destination for initial testing. Verify the external post manually before treating the integration as live-ready.
+## 8. Encryption-key rotation
+
+Rotate only during a maintenance window with the API and workers stopped. Take a verified PostgreSQL backup first. Set DATABASE_URL, TOKEN_ENCRYPTION_KEY_OLD (the currently active key) and TOKEN_ENCRYPTION_KEY_NEW (a newly generated base64 32-byte key) in the process environment, then run:
+
+```bash
+npm run security:rotate-token-key
+```
+
+The command locks the social connection rows, decrypts each credential with the old key, re-encrypts it with the new key and writes an audit event in one transaction. It never prints token material. Any decryption failure rolls back the entire operation. After success, set TOKEN_ENCRYPTION_KEY to the new key, remove the temporary OLD/NEW variables, restart the API/workers and verify both connections. Keep the old key in an offline protected backup until the restore window expires; never use the old key to run the application after rotation.

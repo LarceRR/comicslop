@@ -24,7 +24,8 @@
     "test:cov": "jest --coverage --runInBand",
     "test:integration": "jest --config jest.integration.config.cjs --runInBand",
     "db:migrate": "node dist/infrastructure/database/migrate.js",
-    "db:migrate:dev": "tsx src/infrastructure/database/migrate.ts"
+    "db:migrate:dev": "tsx src/infrastructure/database/migrate.ts",
+    "security:rotate-token-key": "tsx src/scripts/rotate-social-token-key.ts"
   },
   "dependencies": {
     "@nestjs/common": "12.5.0",
