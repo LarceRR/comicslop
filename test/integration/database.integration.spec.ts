@@ -92,7 +92,7 @@ describe('PostgreSQL integration', () => {
       const reused = await service.createRun(brief, acceptedRequestKey);
       expect(reused.reused).toBe(true);
       await expect(service.createRun(brief + ' with a different story', acceptedRequestKey))
-        .rejects.toMatchObject({ status: 409 });
+        .rejects.toMatchObject({ name: 'ConflictException' });
       const count = await pool.query<{ count: string }>(
         'SELECT count(*)::text AS count FROM generation_runs WHERE request_key LIKE $1',
         [prefix + '%'],
