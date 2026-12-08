@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { PinoLogger } from 'nestjs-pino';
 import type { OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Worker, type Job } from 'bullmq';
 import type Redis from 'ioredis';
@@ -31,6 +32,7 @@ export class ProductionQueueRuntime implements OnModuleInit, OnModuleDestroy {
     @Inject(ProductionService) private readonly production: ProductionService,
     @Inject(PublicationService) private readonly publication: PublicationService,
     @Inject(MediaService) private readonly media: MediaService,
+    @Inject(PinoLogger) private readonly logger: PinoLogger,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -55,10 +57,13 @@ export class ProductionQueueRuntime implements OnModuleInit, OnModuleDestroy {
       { connection, concurrency: 2 },
     );
     this.worker.on('failed', (job, error) => {
-      process.stderr.write(
-        'Background job failed: ' + String(job?.id ?? 'unknown') + ' (' +
-        String(error.name) + ')\\n',
-      );
+      this.logger.error({
+        jobId: job?.id ?? null,
+        jobName: job?.name ?? null,
+        runId: (job?.data as { runId?: string } | undefined)?.runId ?? null,
+        deliveryId: (job?.data as { deliveryId?: string } | undefined)?.deliveryId ?? null,
+        errorName: error.name,
+      }, 'Background job failed');
     });
     this.dispatcherTimer = setInterval(() => {
       void Promise.all([
