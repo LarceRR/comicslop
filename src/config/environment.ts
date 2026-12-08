@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+const optionalUrl = z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional());
+const optionalSecret = z.preprocess((value) => value === '' ? undefined : value, z.string().optional());
+
 const environmentSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   HOST: z.string().min(1).default('127.0.0.1'),
@@ -16,12 +19,12 @@ const environmentSchema = z.object({
   }, { message: 'must use redis:// or rediss://' }).default('redis://localhost:6379'),
   CORS_ORIGINS: z.string().default('http://localhost:3001'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
-  METRICS_BEARER_TOKEN: z.string().min(32).optional(),
-  OWNER_PASSWORD_HASH: z.string().optional().refine((value) => {
+  METRICS_BEARER_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(32).optional()),
+  OWNER_PASSWORD_HASH: optionalSecret.refine((value) => {
     if (!value) return true;
     const [algorithm, salt, digest, extra] = value.split('
   OWNER_SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(168),
-  TOKEN_ENCRYPTION_KEY: z.string().optional().refine((value) => !value || Buffer.from(value, 'base64').length === 32, {
+  TOKEN_ENCRYPTION_KEY: optionalSecret.refine((value) => !value || Buffer.from(value, 'base64').length === 32, {
     message: 'must be a base64-encoded 32-byte key',
   }),
   OWNER_TIMEZONE: z.string().default('Europe/Amsterdam'),
@@ -29,10 +32,10 @@ const environmentSchema = z.object({
   TEXT_PROVIDER: z.enum(['mock', 'qwen']).default('mock'),
   IMAGE_PROVIDER: z.enum(['mock', 'qwen']).default('mock'),
   QWEN_API_KEY: z.string().optional(),
-  QWEN_TEXT_BASE_URL: z.string().url().optional(),
+  QWEN_TEXT_BASE_URL: optionalUrl,
   QWEN_TEXT_MODEL: z.string().default('qwen-plus'),
-  QWEN_IMAGE_ENDPOINT: z.string().url().optional(),
-  QWEN_IMAGE_TASKS_ENDPOINT: z.string().url().optional(),
+  QWEN_IMAGE_ENDPOINT: optionalUrl,
+  QWEN_IMAGE_TASKS_ENDPOINT: optionalUrl,
   COMIC_DEFAULT_BRIEF: z.string().min(10).max(5000).default('Create a short original comic with a clear emotional arc and a coherent visual style.'),
   GENERATION_SCHEDULER_ENABLED: z.preprocess(
     (value) => typeof value === 'string' ? value.toLowerCase() === 'true' : value,
@@ -41,18 +44,18 @@ const environmentSchema = z.object({
   QWEN_IMAGE_MODEL: z.string().default('qwen-image-3.0'),
   VK_APP_ID: z.string().optional(),
   VK_APP_SECRET: z.string().optional(),
-  VK_REDIRECT_URI: z.string().url().optional(),
+  VK_REDIRECT_URI: optionalUrl,
   VK_GROUP_ID: z.string().optional(),
   VK_API_VERSION: z.string().default('5.199'),
   META_APP_ID: z.string().optional(),
   META_APP_SECRET: z.string().optional(),
-  INSTAGRAM_REDIRECT_URI: z.string().url().optional(),
+  INSTAGRAM_REDIRECT_URI: optionalUrl,
   META_GRAPH_API_VERSION: z.string().default('v27.0'),
   SOCIAL_PROVIDER_MODE: z.enum(['mock', 'live']).default('mock'),
   MEDIA_DRIVER: z.enum(['local', 'r2']).default('local'),
   MEDIA_LOCAL_DIR: z.string().default('./var/media'),
-  MEDIA_PUBLIC_BASE_URL: z.string().url().optional(),
-  R2_ENDPOINT: z.string().url().optional(),
+  MEDIA_PUBLIC_BASE_URL: optionalUrl,
+  R2_ENDPOINT: optionalUrl,
   R2_BUCKET: z.string().optional(),
   R2_ACCESS_KEY_ID: z.string().optional(),
   R2_SECRET_ACCESS_KEY: z.string().optional(),

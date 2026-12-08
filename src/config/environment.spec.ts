@@ -45,4 +45,19 @@ describe('validateEnvironment', () => {
       TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
     })).not.toThrow();
   });
+  it('accepts the checked-in env example with optional URL and secret fields left blank', () => {
+    expect(() => validateEnvironment({
+      DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
+      QWEN_TEXT_BASE_URL: '',
+      QWEN_IMAGE_ENDPOINT: '',
+      QWEN_IMAGE_TASKS_ENDPOINT: '',
+      VK_REDIRECT_URI: '',
+      INSTAGRAM_REDIRECT_URI: '',
+      MEDIA_PUBLIC_BASE_URL: '',
+      R2_ENDPOINT: '',
+      OWNER_PASSWORD_HASH: '',
+      TOKEN_ENCRYPTION_KEY: '',
+      METRICS_BEARER_TOKEN: '',
+    })).not.toThrow();
+  });
 });
