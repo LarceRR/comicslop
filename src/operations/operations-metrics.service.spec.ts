@@ -23,4 +23,4 @@ describe('OperationsMetricsService', () => {
     expect(output).not.toContain('access_token');
     expect(output).not.toContain('distribution_id');
   });
-}
+});
