@@ -46,11 +46,11 @@ describe('PostgreSQL integration', () => {
     ];
     const migrations = await pool.query('SELECT id FROM schema_migrations WHERE id = ANY($1::text[])', [migrationIds]);
     const tables = await pool.query(
-      'SELECT name, to_regclass(\'public.\' || name) AS table_name FROM unnest($1::text[]) AS name',
+      'SELECT name, to_regclass(\'public.\' || name) AS table_name FROM unnest($1::text[]) AS items(name)',
       [['system_settings', 'owner_sessions', 'oauth_states', 'social_connections', 'generation_runs', 'generation_stage_runs', 'content_items', 'media_assets', 'media_storage_intents', 'distributions', 'publication_deliveries', 'publication_attempts', 'job_outbox']],
     );
     const forbidden = await pool.query(
-      'SELECT name, to_regclass(\'public.\' || name) AS table_name FROM unnest($1::text[]) AS name',
+      'SELECT name, to_regclass(\'public.\' || name) AS table_name FROM unnest($1::text[]) AS items(name)',
       [['users', 'workspaces', 'workspace_members', 'invitations']],
     );
 
