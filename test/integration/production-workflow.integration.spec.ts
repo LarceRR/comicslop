@@ -34,9 +34,9 @@ describe('single-owner comic workflow integration', () => {
     if (directory) await rm(directory, { recursive: true, force: true });
   });
 
-  it('generates, validates, stores and mock-cross-posts one comic without external credentials', async () => {
+  it('generates four comics and cross-posts eight destination deliveries without external credentials', async () => {
     if (!pool) throw new Error('Database pool was not initialized');
-    const requestKey = 'integration-e2e-' + randomUUID();
+    const requestPrefix = 'integration-e2e-' + randomUUID();
     const config = new ConfigService({
       OWNER_TIMEZONE: 'Europe/Amsterdam',
       DAILY_GENERATION_QUOTA: 4,
@@ -49,65 +49,73 @@ describe('single-owner comic workflow integration', () => {
     const storage = new MediaStorageService(config);
     const media = new MediaService(pool, storage);
     const social = new SocialConnectionsService(pool, config);
-    const mockVk = new MockVkPublicationAdapter();
-    const mockInstagram = new MockInstagramPublicationAdapter();
     const publication = new PublicationService(
-      pool, media, social, config, mockVk, mockInstagram,
+      pool, media, social, config, new MockVkPublicationAdapter(), new MockInstagramPublicationAdapter(),
       new VkPublicationAdapter(config), new InstagramPublicationAdapter(config),
     );
     const production = new ProductionService(
       pool, new MockTextGenerationProvider(), new MockImageGenerationProvider(),
       media, publication, new StoryQualityService(), config,
     );
-
     try {
-      const accepted = await production.createRun(
-        'Create a coherent short comic with a clear emotional arc and consistent props.',
-        requestKey,
-      );
-      if (!accepted.run) throw new Error('Expected an accepted generation run');
-      const runId = accepted.run.id;
-      await production.processRun(runId);
-
-      const run = await production.getRun(runId);
-      expect(run.status).toBe('ready');
-      expect(run.diagnostics).toEqual([]);
-
-      const content = await pool.query<{ id: string; status: string }>(
-        'SELECT id, status FROM content_items WHERE generation_run_id = $1',
-        [runId],
-      );
-      expect(content.rows[0]?.status).toBe('ready');
-      const assets = await pool.query<{ position: number; mime_type: string }>(
-        'SELECT position, mime_type FROM media_assets WHERE content_item_id = $1 ORDER BY position',
-        [content.rows[0]?.id],
-      );
-      expect(assets.rows.map((asset) => asset.position)).toEqual([0, 1, 2]);
-      expect(assets.rows.every((asset) => asset.mime_type === 'image/jpeg')).toBe(true);
-
-      const distributions = await publication.listDistributions(10);
-      const distribution = distributions.find((item) => item.contentItemId === content.rows[0]?.id);
-      expect(distribution?.deliveries.map((delivery) => delivery.provider).sort()).toEqual(['instagram', 'vk']);
-      for (const delivery of distribution?.deliveries ?? []) {
-        await publication.processDelivery(delivery.id);
+      const runIds: string[] = [];
+      const quotaUsage: number[] = [];
+      for (let index = 0; index < 4; index += 1) {
+        const accepted = await production.createRun(
+          'Create a coherent short comic with a clear emotional arc and consistent props. Variation ' + String(index + 1),
+          requestPrefix + '-' + String(index),
+        );
+        if (!accepted.run) throw new Error('Expected an accepted generation run');
+        runIds.push(accepted.run.id);
+        quotaUsage.push(accepted.quota?.used ?? 0);
       }
-      const completed = await publication.getDistribution(distribution!.id);
-      expect(completed.status).toBe('published');
-      expect(completed.deliveries.every((delivery) => delivery.status === 'published')).toBe(true);
-      expect(completed.deliveries.every((delivery) => delivery.externalPostId?.startsWith('mock-'))).toBe(true);
+      expect(quotaUsage).toEqual([1, 2, 3, 4]);
+      for (const runId of runIds) await production.processRun(runId);
+
+      const runs = await Promise.all(runIds.map((runId) => production.getRun(runId)));
+      expect(runs.every((run) => run.status === 'ready' && run.diagnostics.length === 0)).toBe(true);
+      const content = await pool.query<{ id: string; status: string; generation_run_id: string }>(
+        'SELECT id, status, generation_run_id FROM content_items WHERE generation_run_id = ANY($1::uuid[]) ORDER BY generation_run_id',
+        [runIds],
+      );
+      expect(content.rows).toHaveLength(4);
+      expect(content.rows.every((item) => item.status === 'ready')).toBe(true);
+      const contentIds = content.rows.map((item) => item.id);
+      const assets = await pool.query<{ content_item_id: string; position: number; mime_type: string }>(
+        'SELECT content_item_id, position, mime_type FROM media_assets WHERE content_item_id = ANY($1::uuid[]) ORDER BY content_item_id, position',
+        [contentIds],
+      );
+      expect(assets.rows).toHaveLength(12);
+      expect(assets.rows.every((asset) => asset.mime_type === 'image/jpeg')).toBe(true);
+      for (const contentId of contentIds) {
+        expect(assets.rows.filter((asset) => asset.content_item_id === contentId).map((asset) => asset.position)).toEqual([0, 1, 2]);
+      }
+
+      const contentSet = new Set(contentIds);
+      const distributions = (await publication.listDistributions(50)).filter((item) => contentSet.has(item.contentItemId));
+      expect(distributions).toHaveLength(4);
+      const deliveries = distributions.flatMap((item) => item.deliveries);
+      expect(deliveries).toHaveLength(8);
+      expect(deliveries.filter((item) => item.provider === 'vk')).toHaveLength(4);
+      expect(deliveries.filter((item) => item.provider === 'instagram')).toHaveLength(4);
+      for (const delivery of deliveries) await publication.processDelivery(delivery.id);
+      const completed = await Promise.all(distributions.map((item) => publication.getDistribution(item.id)));
+      expect(completed.every((item) => item.status === 'published')).toBe(true);
+      expect(completed.flatMap((item) => item.deliveries).every((item) => item.status === 'published')).toBe(true);
+      expect(completed.flatMap((item) => item.deliveries).every((item) => item.externalPostId?.startsWith('mock-'))).toBe(true);
     } finally {
       await pool.query(
         'DELETE FROM job_outbox WHERE aggregate_id IN (' +
-          'SELECT id FROM generation_runs WHERE request_key = $1 UNION ' +
+          'SELECT id FROM generation_runs WHERE request_key LIKE $1 UNION ' +
           'SELECT pd.id FROM publication_deliveries pd ' +
           'JOIN distributions d ON d.id = pd.distribution_id ' +
           'JOIN content_items c ON c.id = d.content_item_id ' +
-          'JOIN generation_runs g ON g.id = c.generation_run_id WHERE g.request_key = $1' +
+          'JOIN generation_runs g ON g.id = c.generation_run_id WHERE g.request_key LIKE $1' +
         ')',
-        [requestKey],
+        [requestPrefix + '%'],
       );
-      await pool.query('DELETE FROM content_items WHERE generation_run_id IN (SELECT id FROM generation_runs WHERE request_key = $1)', [requestKey]);
-      await pool.query('DELETE FROM generation_runs WHERE request_key = $1', [requestKey]);
+      await pool.query('DELETE FROM content_items WHERE generation_run_id IN (SELECT id FROM generation_runs WHERE request_key LIKE $1)', [requestPrefix + '%']);
+      await pool.query('DELETE FROM generation_runs WHERE request_key LIKE $1', [requestPrefix + '%']);
     }
   }, 60_000);
 });
