@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { randomInt } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { DATABASE_POOL } from '../infrastructure/database/database.constants';
 import { MediaService } from '../media/media.service';
@@ -594,7 +595,8 @@ export class PublicationService {
 
   private computeRetryAt(attempt: number, retryAfterSeconds?: number): Date {
     const exponentialSeconds = Math.min(15 * 60, 15 * (2 ** Math.max(0, attempt - 1)));
-    const delaySeconds = Math.max(exponentialSeconds, retryAfterSeconds ?? 0);
+    const jitterSeconds = randomInt(0, Math.max(1, Math.ceil(exponentialSeconds * 0.25)));
+    const delaySeconds = Math.max(exponentialSeconds + jitterSeconds, retryAfterSeconds ?? 0);
     return new Date(Date.now() + delaySeconds * 1000);
   }
 

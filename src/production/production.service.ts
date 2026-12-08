@@ -403,7 +403,8 @@ export class ProductionService {
     } catch (error) {
       const message = safeErrorMessage(error);
       const retryable = isRetryableGenerationFailure(error);
-      const delaySeconds = Math.min(15 * 60, 15 * (2 ** run.retry_count));
+      const exponentialSeconds = Math.min(15 * 60, 15 * (2 ** run.retry_count));
+      const delaySeconds = Math.min(15 * 60, exponentialSeconds + randomInt(0, Math.max(1, Math.ceil(exponentialSeconds * 0.25))));
       await this.database.query(
         "UPDATE generation_runs SET status = 'failed', retry_count = CASE WHEN $2::boolean AND retry_count < 3 THEN retry_count + 1 ELSE retry_count END, next_retry_at = CASE WHEN $2::boolean AND retry_count < 3 THEN now() + ($3::text || ' seconds')::interval ELSE NULL END, error_message = $4, updated_at = now() WHERE id = $1",
         [run.id, retryable, String(delaySeconds), message],
