@@ -5,10 +5,10 @@ import {
 } from './platform-adapters';
 import type { PublicationRequest } from './publication.types';
 
-function response(payload: unknown, status = 200): Response {
+function response(payload: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(payload), {
     status,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...extraHeaders },
   });
 }
 
@@ -67,6 +67,15 @@ describe('platform publication adapters', () => {
     expect(wallBody.get('from_group')).toBe('1');
     expect(wallBody.get('guid')).toBe('comicslop:distribution-1:vk');
     expect(wallBody.get('attachments')).toBe('photo-1234_501_secret-key');
+  });
+
+
+  it('preserves provider Retry-After metadata for rate-limited VK requests', async () => {
+    const fetchMock = jest.spyOn(global, 'fetch');
+    fetchMock.mockResolvedValueOnce(response({ error: { error_code: 6, error_msg: 'Too many requests' } }, 429, { 'Retry-After': '3' }));
+    const adapter = new VkPublicationAdapter({ get: () => '5.199' } as never);
+    await expect(adapter.publish(request(), { accessToken: 'owner-user-token', externalId: '1234' }))
+      .rejects.toMatchObject({ kind: 'retryable', retryAfterSeconds: 3 });
   });
 
   it('marks a VK wall timeout as ambiguous instead of retryable', async () => {

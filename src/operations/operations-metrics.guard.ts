@@ -1,4 +1,5 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import type { CanActivate, ExecutionContext } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { timingSafeEqual } from 'node:crypto';
 import type { Request } from 'express';
@@ -7,8 +8,8 @@ import { OwnerSessionGuard } from '../owner/owner-session.guard';
 @Injectable()
 export class OperationsMetricsGuard implements CanActivate {
   constructor(
-    private readonly config: ConfigService,
-    private readonly ownerSessionGuard: OwnerSessionGuard,
+    @Inject(ConfigService) private readonly config: ConfigService,
+    @Inject(OwnerSessionGuard) private readonly ownerSessionGuard: OwnerSessionGuard,
   ) {}
 
   canActivate(context: ExecutionContext): boolean | Promise<boolean> {
