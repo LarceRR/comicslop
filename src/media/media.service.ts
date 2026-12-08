@@ -186,13 +186,13 @@ export class MediaService {
 
   async removeSlide(assetId: string): Promise<void> {
     const result = await this.database.query<MediaAssetRecord>(
-      "UPDATE media_assets SET status = 'deleting' WHERE id = $1 RETURNING id, content_item_id, position, mime_type, width, height, byte_size, checksum_sha256, storage_driver, storage_key, status",
+      "UPDATE media_assets SET status = 'deleting', updated_at = now() WHERE id = $1 AND status = 'ready' RETURNING id, content_item_id, position, mime_type, width, height, byte_size, checksum_sha256, storage_driver, storage_key, status",
       [assetId],
     );
     const asset = result.rows[0];
     if (!asset) throw new NotFoundException('Media asset was not found');
     await this.storage.remove(asset.storage_key, asset.storage_driver);
-    await this.database.query('DELETE FROM media_assets WHERE id = $1', [assetId]);
+    await this.database.query("DELETE FROM media_assets WHERE id = $1 AND status = 'deleting'", [assetId]);
   }
 
 

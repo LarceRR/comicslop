@@ -97,3 +97,14 @@ describe('MediaService storage lifecycle', () => {
     expect(database.query.mock.calls[3]?.[0]).toContain("status = 'deleting'");
     expect(storage.remove).not.toHaveBeenCalled();
   });
+  it('marks a slide deleting before storage removal and leaves it hidden for cleanup on failure', async () => {
+    const database = {
+      query: jest.fn().mockResolvedValueOnce({ rows: [{ id: 'asset-1', storage_key: 'content-1/slide.jpg', storage_driver: 'r2', status: 'deleting' }] }),
+    };
+    const storage = { driver: 'local', put: jest.fn(), remove: jest.fn().mockRejectedValue(new Error('R2 unavailable')) };
+    const service = new MediaService(database as never, storage as never);
+    await expect(service.removeSlide('asset-1')).rejects.toThrow('R2 unavailable');
+    expect(database.query.mock.calls[0]?.[0]).toContain("status = 'deleting'");
+    expect(database.query).toHaveBeenCalledTimes(1);
+    expect(storage.remove).toHaveBeenCalledWith('content-1/slide.jpg', 'r2');
+  });
