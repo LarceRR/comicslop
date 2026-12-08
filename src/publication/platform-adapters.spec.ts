@@ -153,6 +153,21 @@ describe('platform publication adapters', () => {
     await rejection;
   });
 
+
+  it('marks a malformed successful Instagram publish response as ambiguous', async () => {
+    const fetchMock = jest.spyOn(global, 'fetch');
+    fetchMock
+      .mockResolvedValueOnce(response({ id: 'container-invalid' }))
+      .mockResolvedValueOnce(response({ status_code: 'FINISHED', status: 'Finished' }))
+      .mockResolvedValueOnce(new Response('not-json', { status: 200 }));
+    jest.useFakeTimers();
+    const adapter = new InstagramPublicationAdapter({ get: () => 'v27.0' } as never);
+    const pending = adapter.publish(request(), { accessToken: 'instagram-owner-token', externalId: '17841400000000000' });
+    const rejection = expect(pending).rejects.toMatchObject({ kind: 'ambiguous', providerCode: 'invalid_response' });
+    await jest.advanceTimersByTimeAsync(3_000);
+    await rejection;
+  });
+
   it('keeps mock Instagram publishing independent from network access', async () => {
     const adapter = new MockInstagramPublicationAdapter();
     const result = await adapter.publish(request());

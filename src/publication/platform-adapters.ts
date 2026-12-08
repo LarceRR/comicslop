@@ -471,7 +471,7 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
       if (
         error instanceof PublicationAdapterError &&
         error.kind === 'retryable' &&
-        (error.providerCode === 'transport' || Number(error.providerCode) >= 500)
+        (error.providerCode === 'transport' || error.providerCode === 'invalid_response' || Number(error.providerCode) >= 500)
       ) {
         throw new PublicationAdapterError(
           error.message,
@@ -511,7 +511,12 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
     try {
       payload = await response.json() as InstagramApiResponse;
     } catch {
-      throw new PublicationAdapterError('Instagram returned an invalid response', 'retryable');
+      const ambiguousResponse = response.ok || response.status >= 500;
+      throw new PublicationAdapterError(
+        'Instagram returned an invalid response',
+        ambiguousResponse ? 'retryable' : 'permanent',
+        ambiguousResponse ? 'invalid_response' : String(response.status),
+      );
     }
     if (!response.ok || payload.error) {
       const error = payload.error;
