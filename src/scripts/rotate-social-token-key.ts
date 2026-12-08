@@ -24,6 +24,12 @@ async function main(): Promise<void> {
   let rotated = 0;
   try {
     await client.query('BEGIN');
+    const activePublications = await client.query<{ id: string }>(
+      "SELECT id FROM publication_deliveries WHERE status = 'publishing' LIMIT 1 FOR UPDATE",
+    );
+    if (activePublications.rows.length) {
+      throw new Error('Resolve active publishing deliveries before rotating the media-signing/encryption key');
+    }
     const selected = await client.query<ConnectionRow>(
       "SELECT id, provider, encrypted_credentials FROM social_connections WHERE encrypted_credentials IS NOT NULL AND status <> 'disconnected' FOR UPDATE",
     );
