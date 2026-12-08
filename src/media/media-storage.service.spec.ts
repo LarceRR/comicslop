@@ -54,7 +54,7 @@ describe('MediaStorageService R2 driver', () => {
   afterEach(() => jest.restoreAllMocks());
 
   it('signs object writes, reads bytes and treats a missing DELETE as already removed', async () => {
-    const fetchMock = jest.spyOn(global, 'fetch');
+    const fetchMock = jest.spyOn(global, 'fetch')
       .mockResolvedValueOnce(new Response(null, { status: 200 }))
       .mockResolvedValueOnce(new Response(Buffer.from('r2-object-bytes'), { status: 200 }))
       .mockResolvedValueOnce(new Response(null, { status: 404 }));
@@ -65,7 +65,7 @@ describe('MediaStorageService R2 driver', () => {
     const headers = new Headers(putOptions?.headers);
     expect(headers.get('Authorization')).toContain('AWS4-HMAC-SHA256 Credential=test-access-id/');
     expect(headers.get('Authorization')).not.toContain('test-secret-key');
-    expect(fetchMock.mock.calls[0]?.[0].toString()).toContain('/comicslop-test/content-1/slide.jpg');
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/comicslop-test/content-1/slide.jpg');
     await expect(storage.get('content-1/slide.jpg', 'r2')).resolves.toEqual(Buffer.from('r2-object-bytes'));
     await expect(storage.remove('content-1/slide.jpg', 'r2')).resolves.toBeUndefined();
   });
