@@ -65,15 +65,17 @@ describe('single-owner comic workflow integration', () => {
         'Create a coherent short comic with a clear emotional arc and consistent props.',
         requestKey,
       );
-      await production.processRun(accepted.run.id);
+      if (!accepted.run) throw new Error('Expected an accepted generation run');
+      const runId = accepted.run.id;
+      await production.processRun(runId);
 
-      const run = await production.getRun(accepted.run.id);
+      const run = await production.getRun(runId);
       expect(run.status).toBe('ready');
       expect(run.diagnostics).toEqual([]);
 
       const content = await pool.query<{ id: string; status: string }>(
         'SELECT id, status FROM content_items WHERE generation_run_id = $1',
-        [accepted.run.id],
+        [runId],
       );
       expect(content.rows[0]?.status).toBe('ready');
       const assets = await pool.query<{ position: number; mime_type: string }>(

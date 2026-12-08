@@ -86,10 +86,11 @@ describe('PostgreSQL integration', () => {
         expect(rejected[0].reason.getStatus()).toBe(429);
       }
       const acceptedRun = accepted[0];
-      if (acceptedRun?.status !== 'fulfilled') throw new Error('Expected one accepted generation');
-      const reused = await service.createRun(brief, acceptedRun.value.run.requestKey);
+      if (acceptedRun?.status !== 'fulfilled' || !acceptedRun.value.run) throw new Error('Expected one accepted generation');
+      const acceptedRequestKey = acceptedRun.value.run.requestKey;
+      const reused = await service.createRun(brief, acceptedRequestKey);
       expect(reused.reused).toBe(true);
-      await expect(service.createRun(brief + ' with a different story', acceptedRun.value.run.requestKey))
+      await expect(service.createRun(brief + ' with a different story', acceptedRequestKey))
         .rejects.toMatchObject({ status: 409 });
       const count = await pool.query<{ count: string }>(
         'SELECT count(*)::text AS count FROM generation_runs WHERE request_key LIKE $1',
