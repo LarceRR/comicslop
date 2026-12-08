@@ -86,7 +86,7 @@ export class SocialConnectionsService {
     const current = await this.database.query<{ status: string }>(
       'SELECT status FROM social_connections WHERE provider = $1', [provider],
     );
-    if (current.rows[0]?.status === 'connected' && !replaceExisting) {
+    if (current.rows[0] && current.rows[0].status !== 'disconnected' && !replaceExisting) {
       throw new ConflictException('A connection already exists. Confirm replacement explicitly to continue.');
     }
     if (!this.config.get<string>('TOKEN_ENCRYPTION_KEY')) {
@@ -144,7 +144,7 @@ export class SocialConnectionsService {
     }>(
       "INSERT INTO social_connections (provider, external_id, display_name, granted_scopes, encrypted_credentials, token_expires_at, status, connected_at, updated_at) VALUES ($1, $2, $3, $4, $5::jsonb, $6, 'connected', now(), now()) " +
       "ON CONFLICT (provider) DO UPDATE SET external_id = EXCLUDED.external_id, display_name = EXCLUDED.display_name, granted_scopes = EXCLUDED.granted_scopes, encrypted_credentials = EXCLUDED.encrypted_credentials, token_expires_at = EXCLUDED.token_expires_at, status = 'connected', connected_at = now(), last_validated_at = now(), updated_at = now() " +
-      "WHERE social_connections.status <> 'connected' OR $7::boolean " +
+      "WHERE social_connections.status = 'disconnected' OR $7::boolean " +
       "RETURNING provider, external_id, display_name, granted_scopes, status, token_expires_at, connected_at, last_validated_at",
       [
         provider, account.externalId, account.displayName, account.scopes,

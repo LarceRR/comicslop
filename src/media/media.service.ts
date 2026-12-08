@@ -174,10 +174,11 @@ export class MediaService {
 
   async cleanupAbandonedStorage(): Promise<{ intents: number; deletingAssets: number }> {
     const intents = await this.database.query<{ id: string; storage_driver: 'local' | 'r2'; storage_key: string }>(
-      "SELECT i.id, i.storage_driver, i.storage_key FROM media_storage_intents i WHERE i.status = 'deleting' AND i.created_at < now() - interval '10 minutes' AND NOT EXISTS (SELECT 1 FROM media_assets a WHERE a.storage_key = i.storage_key) ORDER BY i.created_at LIMIT 50",
+      "SELECT i.id, i.storage_driver, i.storage_key FROM media_storage_intents i WHERE i.status IN ('pending', 'deleting') AND i.created_at < now() - interval '10 minutes' AND NOT EXISTS (SELECT 1 FROM media_assets a WHERE a.storage_key = i.storage_key) ORDER BY i.created_at LIMIT 50",
     );
     let removedIntents = 0;
     for (const intent of intents.rows) {
+      await this.database.query(\"UPDATE media_storage_intents SET status = 'deleting' WHERE id = $1\", [intent.id]);
       try {
         await this.storage.remove(intent.storage_key, intent.storage_driver);
         await this.database.query('DELETE FROM media_storage_intents WHERE id = $1', [intent.id]);
