@@ -495,7 +495,7 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
         signal: AbortSignal.timeout(30_000),
       });
     } catch (error) {
-      throw new PublicationAdapterError(safeProviderMessage(error), 'retryable');
+      throw new PublicationAdapterError(safeProviderMessage(error), 'retryable', 'transport');
     }
     let payload: InstagramApiResponse;
     try {

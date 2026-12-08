@@ -127,6 +127,20 @@ describe('platform publication adapters', () => {
     expect(String(fetchMock.mock.calls[2]?.[0])).toContain('/17841400000000000/media_publish');
   });
 
+
+  it('marks an Instagram media_publish transport timeout as ambiguous', async () => {
+    const fetchMock = jest.spyOn(global, 'fetch');
+    fetchMock
+      .mockResolvedValueOnce(response({ id: 'container-timeout' }))
+      .mockResolvedValueOnce(response({ status_code: 'FINISHED', status: 'Finished' }))
+      .mockRejectedValueOnce(new Error('socket closed after publish submission'));
+    jest.useFakeTimers();
+    const adapter = new InstagramPublicationAdapter({ get: () => 'v27.0' } as never);
+    const pending = adapter.publish(request(), { accessToken: 'instagram-owner-token', externalId: '17841400000000000' });
+    await jest.advanceTimersByTimeAsync(3_000);
+    await expect(pending).rejects.toMatchObject({ kind: 'ambiguous', providerCode: 'transport' });
+  });
+
   it('keeps mock Instagram publishing independent from network access', async () => {
     const adapter = new MockInstagramPublicationAdapter();
     const result = await adapter.publish(request());
