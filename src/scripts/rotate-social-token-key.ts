@@ -52,6 +52,6 @@ async function main(): Promise<void> {
 }
 
 void main().catch((error: unknown) => {
-  process.stderr.write((error instanceof Error ? error.message : 'Credential key rotation failed') + '\\n');
+  process.stderr.write((error instanceof Error ? error.message : 'Credential key rotation failed') + '\n');
   process.exitCode = 1;
 });

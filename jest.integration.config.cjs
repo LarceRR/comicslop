@@ -7,14 +7,8 @@ module.exports = {
   testRegex: '.*\\.integration\\.spec\\.ts$',
   testPathIgnorePatterns: ['/node_modules/', '/dist/'],
   moduleNameMapper: {
-    '^@nestjs/common
-  collectCoverage: false,
-};
-: '<rootDir>/test/mocks/nest-common.ts',
-    '^@nestjs/config
-  collectCoverage: false,
-};
-: '<rootDir>/test/mocks/nest-config.ts',
+    '^@nestjs/common$': '<rootDir>/test/mocks/nest-common.ts',
+    '^@nestjs/config$': '<rootDir>/test/mocks/nest-config.ts',
   },
   collectCoverage: false,
 };
