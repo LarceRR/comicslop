@@ -26,7 +26,7 @@ describe('MediaService storage lifecycle', () => {
     const client = {
       query: jest.fn()
         .mockResolvedValueOnce({ rows: [] })
-        .mockResolvedValueOnce({ rows: [{ id: 'asset-1', position: 0, mime_type: 'image/png', width: 1, height: 1, byte_size: '68', checksum_sha256: 'sum' }] })
+        .mockResolvedValueOnce({ rows: [{ id: 'asset-1', position: 0, mime_type: 'image/jpeg', width: 1, height: 1, byte_size: '286', checksum_sha256: 'sum' }] })
         .mockResolvedValueOnce({ rows: [] })
         .mockResolvedValueOnce({ rows: [] }),
       release: jest.fn(),
@@ -42,6 +42,9 @@ describe('MediaService storage lifecycle', () => {
     const service = new MediaService(database as never, storage as never);
     const result = await service.addSlide('content-1', 0, png.toString('base64'));
     expect(result.id).toBe('asset-1');
+    const insertParameters = client.query.mock.calls[1]?.[1] as unknown[];
+    expect(insertParameters[2]).toBe('image/jpeg');
+    expect(insertParameters[6]).toMatch(/^[a-f0-9]{64}$/);
     expect(storage.put).toHaveBeenCalledWith(expect.any(String), expect.any(Buffer), 'image/jpeg');
     expect(database.query.mock.calls[2]?.[0]).toContain('INSERT INTO media_storage_intents');
     expect(client.query).toHaveBeenCalledWith('DELETE FROM media_storage_intents WHERE id = $1', ['intent-1']);
@@ -66,3 +69,31 @@ describe('MediaService storage lifecycle', () => {
     expect(database.query.mock.calls[3]?.[0]).toContain("status = 'deleting'");
   });
 });
+  it('rejects invalid and oversized image payloads before touching storage or the database', async () => {
+    const database = { query: jest.fn(), connect: jest.fn() };
+    const storage = { driver: 'local', put: jest.fn(), remove: jest.fn() };
+    const service = new MediaService(database as never, storage as never);
+    await expect(service.addSlide('content-1', 0, Buffer.from('not an image').toString('base64')))
+      .rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.addSlide('content-1', 0, 'A'.repeat(21_000_001)))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(database.query).not.toHaveBeenCalled();
+    expect(storage.put).not.toHaveBeenCalled();
+  });
+
+  it('marks a possibly partial object upload for cleanup when storage fails', async () => {
+    const database = {
+      query: jest.fn()
+        .mockResolvedValueOnce({ rows: [{ id: 'content-1' }] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [{ id: 'intent-1' }] })
+        .mockResolvedValueOnce({ rows: [] }),
+      connect: jest.fn(),
+    };
+    const storage = { driver: 'local', put: jest.fn().mockRejectedValue(new Error('storage unavailable')), remove: jest.fn() };
+    const service = new MediaService(database as never, storage as never);
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l3sAAAAASUVORK5CYII=', 'base64');
+    await expect(service.addSlide('content-1', 0, png.toString('base64'))).rejects.toThrow('storage unavailable');
+    expect(database.query.mock.calls[3]?.[0]).toContain("status = 'deleting'");
+    expect(storage.remove).not.toHaveBeenCalled();
+  });
