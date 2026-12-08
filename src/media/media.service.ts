@@ -81,7 +81,7 @@ export class MediaService {
     if (typeof base64 !== 'string' || base64.length > 21_000_000) {
       throw new BadRequestException('Image payload is invalid or too large');
     }
-    let bytes = Buffer.from(base64, 'base64');
+    let bytes: Buffer<ArrayBufferLike> = Buffer.from(base64, 'base64');
     if (!bytes.length || bytes.length > 15 * 1024 * 1024) {
       throw new BadRequestException('Images must be smaller than 15 MB');
     }
