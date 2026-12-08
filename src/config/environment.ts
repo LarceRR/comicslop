@@ -16,6 +16,7 @@ const environmentSchema = z.object({
   }, { message: 'must use redis:// or rediss://' }).default('redis://localhost:6379'),
   CORS_ORIGINS: z.string().default('http://localhost:3001'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  METRICS_BEARER_TOKEN: z.string().min(32).optional(),
   OWNER_PASSWORD_HASH: z.string().optional(),
   OWNER_SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(168),
   TOKEN_ENCRYPTION_KEY: z.string().optional(),
