@@ -6,6 +6,10 @@
 - GET /api/v1/health/ready checks PostgreSQL and Redis independently; HTTP 503 means the app is not ready.
 - Check the process logs for background job failures. Logs must not include request query strings, cookies, access tokens or signed media URLs.
 
+## Monitoring and alerts
+
+Prometheus can scrape GET /api/v1/operations/metrics. Set METRICS_BEARER_TOKEN and store the same value in a Prometheus credentials file; without it, the endpoint falls back to owner-session authentication. A sample scrape job and alert rules are in docs/prometheus-alerts.yml. Alert on an unreachable scrape target, a sustained outbox age above two minutes, failed queue jobs, failed generation runs, unknown publication deliveries and social connections needing reauthorization. Unknown deliveries require owner review, not automatic retry.
+
 ## Generation failures
 
 Inspect GET /api/v1/production/runs/:id and its stage history/diagnostics. Transient network, timeout, rate-limit and provider 5xx failures receive bounded automatic retries. Other failures remain failed until the owner corrects configuration or retries manually. Manual retry reuses the same generation run and quota reservation. QA-blocked runs do not become publishable without a passing QA result.
