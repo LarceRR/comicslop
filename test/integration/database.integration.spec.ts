@@ -111,6 +111,38 @@ describe('PostgreSQL integration', () => {
     }
   });
 
+
+  it('releases quota only when a queued run is cancelled before its first worker claim', async () => {
+    if (!pool) throw new Error('Database pool was not initialized');
+    const original = await pool.query<{ timezone: string; daily_quota: number; paused: boolean }>(
+      'SELECT timezone, daily_quota, paused FROM generation_schedule_settings WHERE singleton = true',
+    );
+    const previous = original.rows[0];
+    if (!previous) throw new Error('Schedule settings row was not initialized');
+    const prefix = 'quota-cancel-' + randomUUID();
+    const service = new ProductionService(pool, {} as never, {} as never, {} as never, {} as never, {} as never, new ConfigService({}));
+    await pool.query("UPDATE generation_schedule_settings SET timezone = 'UTC', daily_quota = 1, paused = false WHERE singleton = true");
+    try {
+      const first = await service.createRun('A queued comic that is cancelled before start.', prefix + '-before-start');
+      if (!first.run) throw new Error('Expected queued run');
+      await expect(service.cancelRun(first.run.id)).resolves.toMatchObject({ cancelled: true, quotaReleased: true });
+      const second = await service.createRun('A comic that is started and later retried.', prefix + '-after-start');
+      if (!second.run) throw new Error('Expected second queued run');
+      await pool.query("UPDATE generation_runs SET status = 'failed', started_at = now(), completed_at = now() WHERE id = $1", [second.run.id]);
+      await service.retryRun(second.run.id);
+      await expect(service.cancelRun(second.run.id)).rejects.toMatchObject({ name: 'ConflictException' });
+      const row = await pool.query<{ status: string; quota_consumed: boolean }>(
+        'SELECT status, quota_consumed FROM generation_runs WHERE id = $1',
+        [second.run.id],
+      );
+      expect(row.rows[0]).toEqual({ status: 'queued', quota_consumed: true });
+    } finally {
+      await pool.query('DELETE FROM job_outbox WHERE aggregate_id IN (SELECT id FROM generation_runs WHERE request_key LIKE $1)', [prefix + '%']);
+      await pool.query('DELETE FROM generation_runs WHERE request_key LIKE $1', [prefix + '%']);
+      await pool.query('UPDATE generation_schedule_settings SET timezone = $1, daily_quota = $2, paused = $3 WHERE singleton = true', [previous.timezone, previous.daily_quota, previous.paused]);
+    }
+  });
+
   it('persists owner-level JSON settings', async () => {
     if (!pool) {
       throw new Error('Database pool was not initialized');

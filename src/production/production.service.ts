@@ -263,7 +263,7 @@ export class ProductionService {
 
   async cancelRun(runId: string) {
     const result = await this.database.query(
-      "UPDATE generation_runs SET status = 'cancelled', quota_consumed = false, updated_at = now(), completed_at = now() WHERE id = $1 AND status = 'queued'",
+      "UPDATE generation_runs SET status = 'cancelled', quota_consumed = false, updated_at = now(), completed_at = now() WHERE id = $1 AND status = 'queued' AND started_at IS NULL",
       [runId],
     );
     if (result.rowCount) return { cancelled: true, quotaReleased: true };

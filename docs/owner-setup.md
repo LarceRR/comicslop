@@ -70,3 +70,6 @@ npm run security:rotate-token-key
 ```
 
 The command locks the social connection rows, decrypts each credential with the old key, re-encrypts it with the new key and writes an audit event in one transaction. It never prints token material. Any decryption failure rolls back the entire operation. After success, set TOKEN_ENCRYPTION_KEY to the new key, remove the temporary OLD/NEW variables, restart the API/workers and verify both connections. The same key signs local public-media URLs, so the script refuses to run while a delivery is in publishing; queued work will receive fresh URLs after restart. Keep the old key in an offline protected backup until the restore window expires; never use the old key to run the application after rotation.
+## 9. Generation quota reservation rule
+
+A newly accepted logical generation reserves one daily unit. Cancelling while the run is still queued and before any worker has ever claimed it releases that reservation. Once a worker has started the run, the unit remains consumed even if the run later fails terminally or is manually retried; retries/resume of that same run never reserve another unit. A delivery retry never touches generation quota. This keeps the quota tied to accepted production work rather than the number of social posts.
