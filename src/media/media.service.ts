@@ -5,6 +5,7 @@ import {
   Inject,
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
+import sharp from 'sharp';
 import type { Pool } from 'pg';
 import { DATABASE_POOL } from '../infrastructure/database/database.constants';
 import { MediaStorageService } from './media-storage.service';
@@ -80,9 +81,32 @@ export class MediaService {
     if (typeof base64 !== 'string' || base64.length > 21_000_000) {
       throw new BadRequestException('Image payload is invalid or too large');
     }
-    const bytes = Buffer.from(base64, 'base64');
+    let bytes = Buffer.from(base64, 'base64');
     if (!bytes.length || bytes.length > 15 * 1024 * 1024) {
       throw new BadRequestException('Images must be smaller than 15 MB');
+    }
+    let sourceMetadata: sharp.Metadata;
+    try {
+      sourceMetadata = await sharp(bytes, { failOn: 'error', limitInputPixels: 100_000_000 }).metadata();
+    } catch {
+      throw new BadRequestException('Image file is invalid or corrupted');
+    }
+    if (!['jpeg', 'png'].includes(sourceMetadata.format ?? '') ||
+        !sourceMetadata.width || !sourceMetadata.height ||
+        sourceMetadata.width > 10_000 || sourceMetadata.height > 10_000) {
+      throw new BadRequestException('Only PNG/JPEG images up to 10000 pixels per side are supported');
+    }
+    try {
+      bytes = await sharp(bytes, { failOn: 'error', limitInputPixels: 100_000_000 })
+        .rotate()
+        .flatten({ background: { r: 255, g: 255, b: 255 } })
+        .jpeg({ quality: 90 })
+        .toBuffer();
+    } catch {
+      throw new BadRequestException('Image could not be normalized for social publishing');
+    }
+    if (bytes.length > 15 * 1024 * 1024) {
+      throw new BadRequestException('Normalized image exceeds the 15 MB storage limit');
     }
     const metadata = inspectImage(bytes);
     const content = await this.database.query<{ id: string }>(

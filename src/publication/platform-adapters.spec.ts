@@ -23,11 +23,11 @@ function request(mediaCount = 1): PublicationRequest {
     media: Array.from({ length: mediaCount }, (_, index) => ({
       id: 'asset-' + String(index + 1),
       position: index,
-      mimeType: 'image/png',
+      mimeType: 'image/jpeg',
       width: 1080,
       height: 1080,
       byteSize: 64,
-      publicUrl: 'https://media.example.test/slide-' + String(index + 1) + '.png',
+      publicUrl: 'https://media.example.test/slide-' + String(index + 1) + '.jpg',
       bytes: Buffer.from('fixture-image-' + String(index + 1)),
     })),
   };
@@ -94,12 +94,14 @@ describe('platform publication adapters', () => {
     const invalid = request();
     invalid.media[0] = {
       ...invalid.media[0]!,
-      publicUrl: 'http://localhost/private.png',
+      publicUrl: 'http://localhost/private.jpg',
       width: 3000,
       height: 500,
     };
+    invalid.media[0] = { ...invalid.media[0]!, mimeType: 'image/png' };
     const errors = adapter.validate(invalid);
     expect(errors.some((item) => item.includes('HTTPS'))).toBe(true);
+    expect(errors.some((item) => item.includes('format'))).toBe(true);
     expect(errors.some((item) => item.includes('aspect ratio'))).toBe(true);
   });
 
@@ -137,8 +139,9 @@ describe('platform publication adapters', () => {
     jest.useFakeTimers();
     const adapter = new InstagramPublicationAdapter({ get: () => 'v27.0' } as never);
     const pending = adapter.publish(request(), { accessToken: 'instagram-owner-token', externalId: '17841400000000000' });
+    const rejection = expect(pending).rejects.toMatchObject({ kind: 'ambiguous', providerCode: 'transport' });
     await jest.advanceTimersByTimeAsync(3_000);
-    await expect(pending).rejects.toMatchObject({ kind: 'ambiguous', providerCode: 'transport' });
+    await rejection;
   });
 
   it('keeps mock Instagram publishing independent from network access', async () => {

@@ -126,7 +126,7 @@ export class MockVkPublicationAdapter implements PlatformPublicationAdapter {
 export class MockInstagramPublicationAdapter implements PlatformPublicationAdapter {
   readonly provider: PublicationProvider = 'instagram';
   readonly capabilities: PlatformCapabilities = {
-    imageMimeTypes: ['image/png', 'image/jpeg'],
+    imageMimeTypes: ['image/jpeg'],
     minimumImages: 1,
     maximumImages: 10,
     supportsCarousel: true,

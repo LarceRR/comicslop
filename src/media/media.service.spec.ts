@@ -42,6 +42,7 @@ describe('MediaService storage lifecycle', () => {
     const service = new MediaService(database as never, storage as never);
     const result = await service.addSlide('content-1', 0, png.toString('base64'));
     expect(result.id).toBe('asset-1');
+    expect(storage.put).toHaveBeenCalledWith(expect.any(String), expect.any(Buffer), 'image/jpeg');
     expect(database.query.mock.calls[2]?.[0]).toContain('INSERT INTO media_storage_intents');
     expect(client.query).toHaveBeenCalledWith('DELETE FROM media_storage_intents WHERE id = $1', ['intent-1']);
     expect(client.release).toHaveBeenCalledTimes(1);
