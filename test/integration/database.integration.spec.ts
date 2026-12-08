@@ -42,6 +42,7 @@ describe('PostgreSQL integration', () => {
       '0004_publication_resilience',
       '0005_generation_worker_recovery',
       '0006_media_storage_cleanup',
+      '0007_publication_provider_limits',
     ];
     const migrations = await pool.query('SELECT id FROM schema_migrations WHERE id = ANY($1::text[])', [migrationIds]);
     const tables = await pool.query(

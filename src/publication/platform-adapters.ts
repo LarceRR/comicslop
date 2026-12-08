@@ -62,12 +62,22 @@ function safeProviderMessage(error: unknown): string {
   return 'Provider request failed';
 }
 
-function classifyHttpFailure(status: number, message: string): PublicationAdapterError {
+function parseRetryAfter(response: Response): number | undefined {
+  const value = response.headers.get('retry-after');
+  if (!value) return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds);
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) return undefined;
+  return Math.max(0, Math.ceil((timestamp - Date.now()) / 1000));
+}
+
+function classifyHttpFailure(status: number, message: string, retryAfterSeconds?: number): PublicationAdapterError {
   if (status === 401 || status === 403) {
     return new PublicationAdapterError(message, 'needs_reauth', String(status));
   }
   if (status === 408 || status === 425 || status === 429 || status >= 500) {
-    return new PublicationAdapterError(message, 'retryable', String(status));
+    return new PublicationAdapterError(message, 'retryable', String(status), retryAfterSeconds);
   }
   return new PublicationAdapterError(message, 'permanent', String(status));
 }
@@ -77,9 +87,9 @@ async function parseVkResponse<T>(response: Response): Promise<T> {
   try {
     payload = await response.json() as VkResponse<T>;
   } catch {
-    throw classifyHttpFailure(response.status || 502, 'VK returned an invalid response');
+    throw classifyHttpFailure(response.status || 502, 'VK returned an invalid response', parseRetryAfter(response));
   }
-  if (!response.ok) throw classifyHttpFailure(response.status, 'VK HTTP ' + String(response.status));
+  if (!response.ok) throw classifyHttpFailure(response.status, 'VK HTTP ' + String(response.status), parseRetryAfter(response));
   if (payload.error) {
     const code = payload.error.error_code ?? 0;
     const message = payload.error.error_msg ?? 'VK API error';
@@ -512,7 +522,7 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
       }
       if (code === 4 || code === 17 || code === 32 || code === 80002 ||
           response.status === 429 || response.status >= 500) {
-        throw new PublicationAdapterError(message, 'retryable', String(code ?? response.status));
+        throw new PublicationAdapterError(message, 'retryable', String(code ?? response.status), parseRetryAfter(response));
       }
       throw new PublicationAdapterError(message, 'permanent', String(code ?? response.status));
     }

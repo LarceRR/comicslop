@@ -263,7 +263,9 @@ export class PublicationService {
       const credentials = this.mode === 'live'
         ? await this.social.getCredentials(delivery.provider as SocialProvider)
         : undefined;
-      const result = await adapter.publish(request, credentials);
+      const result = this.mode === 'live'
+        ? await this.withProviderRateLimit(delivery.provider, () => adapter.publish(request, credentials))
+        : await adapter.publish(request, credentials);
       await this.database.query(
         "UPDATE publication_attempts SET status = 'succeeded', metadata = $2::jsonb, finished_at = now() WHERE id = $1",
         [attemptId, JSON.stringify(result.metadata)],
@@ -320,6 +322,38 @@ export class PublicationService {
     }
   }
 
+  private async withProviderRateLimit<T>(
+    provider: PublicationProvider,
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    const client = await this.database.connect();
+    const lockKey = 'comicslop:provider-publish:' + provider;
+    let locked = false;
+    try {
+      await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [lockKey]);
+      locked = true;
+      await client.query(
+        'INSERT INTO publication_provider_limits (provider, last_started_at) VALUES ($1, NULL) ON CONFLICT (provider) DO NOTHING',
+        [provider],
+      );
+      const slot = await client.query<{ last_started_at: Date | null }>(
+        'SELECT last_started_at FROM publication_provider_limits WHERE provider = $1',
+        [provider],
+      );
+      const lastStartedAt = slot.rows[0]?.last_started_at;
+      if (lastStartedAt) {
+        const remaining = 1_000 - (Date.now() - new Date(lastStartedAt).getTime());
+        if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
+      }
+      await client.query('UPDATE publication_provider_limits SET last_started_at = now() WHERE provider = $1', [provider]);
+      return await operation();
+    } finally {
+      if (locked) {
+        await client.query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [lockKey]).catch(() => undefined);
+      }
+      client.release();
+    }
+  }
   async recoverStalePublishing(): Promise<void> {
     const recovered = await this.database.query<{ id: string; distribution_id: string }>(
       "UPDATE publication_deliveries SET status = 'unknown', last_error = 'Worker stopped while the provider request was in progress. Verify the destination before retrying.', updated_at = now(), provider_metadata = provider_metadata || '{\"recoveredAfterWorkerInterruption\":true}'::jsonb WHERE status = 'publishing' AND updated_at < now() - interval '10 minutes' RETURNING id, distribution_id",
