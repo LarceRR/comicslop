@@ -98,15 +98,31 @@ export class MediaService {
     if (existing.rows[0]) throw new BadRequestException('A slide already exists at this position');
 
     const key = contentId + '/' + randomUUID() + '.' + metadata.extension;
-    const stored = await this.storage.put(key, bytes, metadata.mimeType);
-    const checksum = createHash('sha256').update(bytes).digest('hex');
+    const intent = await this.database.query<{ id: string }>(
+      "INSERT INTO media_storage_intents (content_item_id, storage_driver, storage_key) VALUES ($1, $2, $3) RETURNING id",
+      [contentId, this.storage.driver, key],
+    );
+    const intentId = intent.rows[0]?.id;
+    if (!intentId) throw new Error('Unable to register media storage intent');
+    let stored: { key: string; driver: 'local' | 'r2' };
     try {
-      const inserted = await this.database.query<MediaAssetRecord>(
+      stored = await this.storage.put(key, bytes, metadata.mimeType);
+    } catch (error) {
+      await this.database.query("UPDATE media_storage_intents SET status = 'deleting' WHERE id = $1", [intentId]);
+      throw error;
+    }
+    const checksum = createHash('sha256').update(bytes).digest('hex');
+    const client = await this.database.connect();
+    try {
+      await client.query('BEGIN');
+      const inserted = await client.query<MediaAssetRecord>(
         'INSERT INTO media_assets (content_item_id, position, mime_type, width, height, byte_size, checksum_sha256, storage_driver, storage_key) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, content_item_id, position, mime_type, width, height, byte_size, checksum_sha256, storage_driver, storage_key, status',
         [contentId, position, metadata.mimeType, metadata.width, metadata.height, bytes.length, checksum, stored.driver, stored.key],
       );
       const asset = inserted.rows[0];
       if (!asset) throw new Error('Unable to register uploaded media');
+      await client.query('DELETE FROM media_storage_intents WHERE id = $1', [intentId]);
+      await client.query('COMMIT');
       return {
         id: asset.id,
         position: asset.position,
@@ -118,8 +134,11 @@ export class MediaService {
         previewPath: '/api/v1/media/assets/' + asset.id,
       };
     } catch (error) {
-      await this.storage.remove(stored.key, stored.driver).catch(() => undefined);
+      await client.query('ROLLBACK').catch(() => undefined);
+      await this.database.query("UPDATE media_storage_intents SET status = 'deleting' WHERE id = $1", [intentId]);
       throw error;
+    } finally {
+      client.release();
     }
   }
 
@@ -153,6 +172,35 @@ export class MediaService {
   }
 
 
+  async cleanupAbandonedStorage(): Promise<{ intents: number; deletingAssets: number }> {
+    const intents = await this.database.query<{ id: string; storage_driver: 'local' | 'r2'; storage_key: string }>(
+      "SELECT i.id, i.storage_driver, i.storage_key FROM media_storage_intents i WHERE i.status = 'deleting' AND i.created_at < now() - interval '10 minutes' AND NOT EXISTS (SELECT 1 FROM media_assets a WHERE a.storage_key = i.storage_key) ORDER BY i.created_at LIMIT 50",
+    );
+    let removedIntents = 0;
+    for (const intent of intents.rows) {
+      try {
+        await this.storage.remove(intent.storage_key, intent.storage_driver);
+        await this.database.query('DELETE FROM media_storage_intents WHERE id = $1', [intent.id]);
+        removedIntents += 1;
+      } catch {
+        // Preserve the intent so the next worker cycle can retry cleanup.
+      }
+    }
+    const assets = await this.database.query<{ id: string; storage_driver: 'local' | 'r2'; storage_key: string }>(
+      "SELECT id, storage_driver, storage_key FROM media_assets WHERE status = 'deleting' AND updated_at < now() - interval '10 minutes' ORDER BY updated_at LIMIT 50",
+    );
+    let removedAssets = 0;
+    for (const asset of assets.rows) {
+      try {
+        await this.storage.remove(asset.storage_key, asset.storage_driver);
+        await this.database.query("DELETE FROM media_assets WHERE id = $1 AND status = 'deleting'", [asset.id]);
+        removedAssets += 1;
+      } catch {
+        // Keep the deleting row for retry; it is no longer served to clients.
+      }
+    }
+    return { intents: removedIntents, deletingAssets: removedAssets };
+  }
   async getPrivateAsset(assetId: string) {
     const result = await this.database.query<MediaAssetRecord>(
       "SELECT id, content_item_id, position, mime_type, width, height, byte_size, checksum_sha256, storage_driver, storage_key, status FROM media_assets WHERE id = $1 AND status = 'ready'",

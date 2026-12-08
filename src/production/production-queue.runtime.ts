@@ -9,6 +9,7 @@ import type { Queue } from 'bullmq';
 import { REDIS_CLIENT } from '../infrastructure/redis/redis.constants';
 import { ProductionService } from './production.service';
 import { PublicationService } from '../publication/publication.service';
+import { MediaService } from '../media/media.service';
 
 interface OutboxRow {
   id: string;
@@ -29,6 +30,7 @@ export class ProductionQueueRuntime implements OnModuleInit, OnModuleDestroy {
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     @Inject(ProductionService) private readonly production: ProductionService,
     @Inject(PublicationService) private readonly publication: PublicationService,
+    @Inject(MediaService) private readonly media: MediaService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -65,6 +67,7 @@ export class ProductionQueueRuntime implements OnModuleInit, OnModuleDestroy {
         this.publication.requeueDueRetries(),
         this.recoverStaleGenerationRuns(),
         this.publication.recoverStalePublishing(),
+        this.media.cleanupAbandonedStorage(),
         this.reconcileMissingQueueJobs(),
       ]).catch(() => undefined);
     }, 1_000);

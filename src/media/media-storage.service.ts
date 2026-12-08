@@ -167,7 +167,7 @@ export class MediaStorageService {
       body: method === 'PUT' ? (body as unknown as BodyInit) : undefined,
       signal: AbortSignal.timeout(30_000),
     });
-    if (!response.ok) {
+    if (!response.ok && !(method === 'DELETE' && response.status === 404)) {
       throw new Error('R2 storage request failed with HTTP ' + String(response.status));
     }
     return response;
