@@ -17,7 +17,7 @@ One owner operates the control panel and connects one Instagram professional acc
 - Ordered media assets with local/R2 storage abstraction, signed public media URLs and validation.
 - Platform-neutral distribution and per-destination delivery/attempt state.
 - VK photo upload + wall publishing adapter and Instagram Login carousel publishing adapter.
-- Health/readiness endpoints, structured logs, SQL migrations and integration tests.
+- Health/readiness endpoints, authenticated Prometheus metrics, structured logs, SQL migrations and integration tests.
 
 ## Important external prerequisites
 

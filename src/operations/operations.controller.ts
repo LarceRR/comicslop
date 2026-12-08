@@ -1,10 +1,10 @@
 import { Controller, Get, Inject, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
-import { OwnerSessionGuard } from '../owner/owner-session.guard';
+import { OperationsMetricsGuard } from './operations-metrics.guard';
 import { OperationsMetricsService } from './operations-metrics.service';
 
 @Controller('operations')
-@UseGuards(OwnerSessionGuard)
+@UseGuards(OperationsMetricsGuard)
 export class OperationsController {
   constructor(@Inject(OperationsMetricsService) private readonly metrics: OperationsMetricsService) {}
 

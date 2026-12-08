@@ -31,6 +31,7 @@ Generate OWNER_PASSWORD_HASH using the command in .env.example and TOKEN_ENCRYPT
 | REDIS_URL | redis://localhost:6379 | Redis/BullMQ connection |
 | CORS_ORIGINS | http://localhost:3001 | Comma-separated browser origins |
 | LOG_LEVEL | info | Pino log level |
+| METRICS_BEARER_TOKEN | unset | Optional dedicated bearer token for Prometheus scraping; if unset, the owner session is required |
 | OWNER_PASSWORD_HASH | unset | scrypt hash for the single owner password |
 | OWNER_SESSION_TTL_HOURS | 168 | Owner session lifetime, 1–720 hours |
 | TOKEN_ENCRYPTION_KEY | unset | Base64-encoded 32-byte key for social tokens and signed local media URLs |
