@@ -2,86 +2,99 @@
 
 ## Prerequisites
 
-Use Node.js 24 LTS (22.12 or newer is supported), npm 10+, and Docker Compose.
+- Node.js 24 LTS (22.12+ supported) and npm 10+.
+- Docker Engine and Docker Compose plugin.
+- PostgreSQL 17 and Redis 7 are started by Compose.
 
 ## First run
 
-\`\`\`bash
+```bash
 npm install
 cp .env.example .env
 docker compose up -d
 npm run build
 npm run db:migrate
 npm run start:dev
-\`\`\`
+```
 
-The PostgreSQL and Redis ports are published on loopback only. Data is persisted in named Docker volumes.
+Generate OWNER_PASSWORD_HASH using the command in .env.example and TOKEN_ENCRYPTION_KEY with openssl rand -base64 32. Keep both in a local secret store; never commit .env.
 
-## Environment variables
+## Environment reference
 
-| Variable          | Required | Default                | Description                                                        |
-| ----------------- | -------- | ---------------------- | ------------------------------------------------------------------ |
-| NODE_ENV          | No       | development            | Runtime environment                                                |
-| HOST              | No       | 127.0.0.1              | HTTP bind address; keep loopback until owner authentication exists |
-| PORT              | No       | 3000                   | HTTP port                                                          |
-| API_PREFIX        | No       | api/v1                 | Global API prefix                                                  |
-| DATABASE_URL      | Yes      | —                      | PostgreSQL connection URL                                          |
-| DATABASE_POOL_MAX | No       | 10                     | Maximum PostgreSQL pool size                                       |
-| REDIS_URL         | No       | redis://localhost:6379 | Redis connection URL                                               |
-| CORS_ORIGINS      | No       | http://localhost:3001  | Comma-separated allowed browser origins                            |
-| LOG_LEVEL         | No       | info                   | Pino log level                                                     |
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| NODE_ENV | development | Runtime mode |
+| HOST / PORT | 127.0.0.1 / 3000 | Bind address and port; keep loopback for local development |
+| API_PREFIX | api/v1 | API route prefix |
+| DATABASE_URL | local Compose DSN | PostgreSQL connection string |
+| DATABASE_POOL_MAX | 10 | Maximum DB pool size |
+| REDIS_URL | redis://localhost:6379 | Redis/BullMQ connection |
+| CORS_ORIGINS | http://localhost:3001 | Comma-separated browser origins |
+| LOG_LEVEL | info | Pino log level |
+| OWNER_PASSWORD_HASH | unset | scrypt hash for the single owner password |
+| OWNER_SESSION_TTL_HOURS | 168 | Owner session lifetime, 1–720 hours |
+| TOKEN_ENCRYPTION_KEY | unset | Base64-encoded 32-byte key for social tokens and signed local media URLs |
+| OWNER_TIMEZONE | Europe/Amsterdam | Default IANA timezone before schedule settings are changed |
+| DAILY_GENERATION_QUOTA | 4 | Default daily logical comic generation quota |
+| GENERATION_SCHEDULER_ENABLED | true | Enables automatic schedule ticks |
+| COMIC_DEFAULT_BRIEF | built-in short comic brief | Brief used by scheduled generation |
+| TEXT_PROVIDER / IMAGE_PROVIDER | mock | mock or qwen provider selection |
+| QWEN_API_KEY | unset | Optional Qwen API key |
+| QWEN_TEXT_BASE_URL / QWEN_TEXT_MODEL | unset / qwen-plus | Qwen text endpoint and model |
+| QWEN_IMAGE_ENDPOINT / QWEN_IMAGE_TASKS_ENDPOINT / QWEN_IMAGE_MODEL | unset / derived / qwen-image-3.0 | Qwen image generation and task polling |
+| VK_APP_ID / VK_APP_SECRET / VK_REDIRECT_URI / VK_GROUP_ID | unset | Owner VK OAuth app and community destination |
+| VK_API_VERSION | 5.199 | VK API version |
+| META_APP_ID / META_APP_SECRET / INSTAGRAM_REDIRECT_URI | unset | Owner Instagram Login app configuration |
+| META_GRAPH_API_VERSION | v27.0 | Instagram Graph API version |
+| SOCIAL_PROVIDER_MODE | mock | mock or live publishing mode |
+| MEDIA_DRIVER | local | local or r2 object storage |
+| MEDIA_LOCAL_DIR | ./var/media | Local persistent media directory |
+| MEDIA_PUBLIC_BASE_URL | unset | Public HTTPS origin for media delivery |
+| R2_ENDPOINT / R2_BUCKET / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY | unset | Cloudflare R2/S3-compatible storage credentials |
+| R2_REGION | auto | S3 signing region |
 
-Do not put real platform tokens, passwords or API keys in .env.example, source files, fixtures or logs.
+External provider credentials are optional at boot. Keep TEXT_PROVIDER, IMAGE_PROVIDER and SOCIAL_PROVIDER_MODE on mock for local tests. Live publishing requires owner OAuth, public HTTPS media delivery and platform-specific account permissions.
 
-## Database migrations
+## Main endpoints
 
-Migrations live in src/infrastructure/database/migrations and are named with an ordered numeric prefix, for example 0001_create_system_settings.sql.
+- POST /api/v1/owner/session — owner login; sets an HttpOnly cookie.
+- GET /api/v1/owner/session and DELETE /api/v1/owner/session — session status and logout.
+- GET /api/v1/connections — social connection status.
+- POST /api/v1/connections/{vk|instagram}/oauth/start — begin owner OAuth.
+- POST /api/v1/production/runs — accept a generation with Idempotency-Key.
+- GET /api/v1/production/runs and GET /api/v1/production/runs/:id — generation status and stage diagnostics.
+- GET/PATCH /api/v1/production/schedule — timezone, quota, active days, time window and pause state.
+- GET /api/v1/publications/distributions — distribution status and per-platform deliveries.
+- POST /api/v1/publications/deliveries/:id/retry — retry one failed destination.
+- POST /api/v1/publications/deliveries/:id/reconcile — resolve an ambiguous publish result after checking the platform.
+- GET /api/v1/operations/metrics — authenticated Prometheus exposition.
+- GET /api/v1/health/live and GET /api/v1/health/ready — liveness and readiness.
 
-For a development checkout:
+All control-plane endpoints require the owner session, except health probes and signed public media URLs. The metrics endpoint also requires owner authentication.
 
-\`\`\`bash
-npm run build
-npm run db:migrate
-\`\`\`
+## Migrations
 
-The runner:
-
-- creates schema_migrations if it does not exist;
-- acquires a PostgreSQL advisory lock to prevent concurrent migration runs;
-- applies each pending SQL file in its own transaction;
-- records successful migrations and stops on the first failure.
-
-Never edit a migration that has already been applied in a shared environment. Add a new migration instead.
+SQL migrations live in src/infrastructure/database/migrations. The runner creates schema_migrations, acquires a PostgreSQL advisory lock, applies each migration transactionally and records its ID. Never edit a migration already applied in a shared environment; add a new migration.
 
 ## Tests and checks
 
-Unit tests do not require external services:
-
-\`\`\`bash
+```bash
 npm run lint
-npm run format:check
 npm run typecheck
 npm test
 npm run build
-\`\`\`
-
-Integration tests require a running PostgreSQL instance and the current migrations:
-
-\`\`\`bash
+npm run db:migrate
 npm run test:integration
-\`\`\`
+```
 
-Tests use mocks/fakes and do not require VK, Meta, image-generation or LLM credentials.
+Integration tests require PostgreSQL and Redis services from Compose. They run migrations, verify the single-owner schema, test atomic quota reservation and execute a full mock generation-to-cross-post workflow. They do not call VK, Meta or Qwen.
 
-## Health checks
+Prettier is available with npm run format and npm run format:check, but formatting is optional and is intentionally not a CI gate.
 
-- GET /api/v1/health/live is the liveness probe.
-- GET /api/v1/health/ready is the readiness probe and returns 503 if PostgreSQL or Redis cannot respond.
+## Storage and local media
 
-## Container deployment
+Media is normalized to JPEG during ingestion, EXIF orientation is applied and metadata is stripped. Local storage is appropriate for development only; keep ./var/media persistent. Instagram fetches signed/public media over HTTPS, so local-only URLs cannot be used for live publishing unless the service is exposed through a controlled HTTPS origin.
 
-The Docker image binds the API to 0.0.0.0 so it can be reached inside the container network. Keep the container on a trusted private network and do not publish its API port publicly until the owner authentication issue is implemented.
+## Security
 
-## Security note
-
-The private owner authentication flow is tracked separately. Until it is implemented, keep local development bound to loopback or run the container inside a trusted private network; do not publish its port to the public internet.
+Do not expose the container/API port publicly without TLS, restrictive CORS, owner authentication and a private network boundary. Never commit tokens, owner password hashes, encryption keys or signed URLs. The API and worker should run with least-privilege database, Redis and object-storage credentials.
