@@ -24,4 +24,25 @@ describe('validateEnvironment', () => {
       }),
     ).toThrow('REDIS_URL');
   });
+  it('rejects malformed optional owner security secrets when they are supplied', () => {
+    expect(() => validateEnvironment({
+      DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
+      TOKEN_ENCRYPTION_KEY: 'not-a-32-byte-key',
+    })).toThrow('TOKEN_ENCRYPTION_KEY');
+    expect(() => validateEnvironment({
+      DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
+      OWNER_PASSWORD_HASH: 'plaintext-password',
+    })).toThrow('OWNER_PASSWORD_HASH');
+  });
+
+  it('requires complete R2 configuration only when the R2 driver is selected', () => {
+    expect(() => validateEnvironment({
+      DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
+      MEDIA_DRIVER: 'r2',
+    })).toThrow('R2_ENDPOINT');
+    expect(() => validateEnvironment({
+      DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
+      TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
+    })).not.toThrow();
+  });
 });
