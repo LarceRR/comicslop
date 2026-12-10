@@ -19,7 +19,7 @@ async function main(): Promise<void> {
     throw new Error('Missing R2 settings: ' + missing.join(', '));
   }
 
-  const storage = new MediaStorageService(new ConfigService({ ...process.env }));
+  const storage = new MediaStorageService(new ConfigService());
   const id = randomUUID();
   const key = 'comicslop-smoke/' + id + '.txt';
   const payload = Buffer.from('comicslop-r2-smoke:' + id, 'utf8');
