@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { validateEnvironment } from './environment';
 
 describe('validateEnvironment', () => {
@@ -45,7 +46,7 @@ describe('validateEnvironment', () => {
     })).toThrow('R2_ENDPOINT');
     expect(() => validateEnvironment({
       DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
-      TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
+      TOKEN_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
     })).not.toThrow();
   });
   it('accepts the checked-in env example with optional URL and secret fields left blank', () => {
