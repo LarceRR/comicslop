@@ -374,7 +374,7 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
     if (!accessToken) throw new PublicationAdapterError('Instagram access token is unavailable', 'needs_reauth');
     const accountId = credentials.externalId;
     if (!accountId) throw new PublicationAdapterError('Connected Instagram account ID is missing', 'permanent');
-    const baseUrl = 'https://graph.instagram.com/' +
+    const baseUrl = 'https://graph.facebook.com/' +
       this.config.get<string>('META_GRAPH_API_VERSION', 'v27.0');
     const orderedMedia = request.media.slice().sort((a, b) => a.position - b.position);
 
