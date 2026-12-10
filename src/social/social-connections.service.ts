@@ -18,8 +18,10 @@ export type SocialProvider = 'vk' | 'instagram';
 export interface SocialCredentials {
   accessToken: string;
   refreshToken?: string;
-  tokenType: 'user' | 'instagram';
+  tokenType: 'user' | 'instagram' | 'business_system_user';
   externalId?: string;
+  systemUserId?: string;
+  clientBusinessId?: string;
 }
 export interface SocialConnectionSummary {
   provider: SocialProvider;
@@ -42,12 +44,20 @@ interface VkTokenResponse {
 interface MetaTokenResponse {
   access_token?: string;
   expires_in?: number;
-  user_id?: number;
-  permissions?: string[];
-  error_type?: string;
-  error_message?: string;
+  token_type?: string;
+  error?: { message?: string; type?: string; code?: number };
 }
-interface MetaIdentity { user_id?: string | number; id?: string; username?: string; }
+interface MetaSystemUser {
+  id?: string;
+  client_business_id?: string;
+}
+interface MetaInstagramAccount {
+  id?: string;
+  username?: string;
+}
+interface MetaAssignedInstagramAccounts {
+  data?: MetaInstagramAccount[];
+}
 interface VkGroup { id?: number; name?: string; }
 interface VkGroupsResponse {
   response?: VkGroup[];
@@ -71,6 +81,23 @@ async function parseJson<T>(response: Response): Promise<T> {
         : 'Social provider request failed';
     throw new BadRequestException(message);
   }
+  return raw as T;
+}
+
+async function parseMetaJson<T>(response: Response): Promise<T> {
+  const raw: unknown = await response.json().catch(() => null);
+  const isObject = typeof raw === 'object' && raw !== null;
+  const providerError = isObject && 'error' in raw ? raw.error : undefined;
+  if (!response.ok || providerError) {
+    const message = typeof providerError === 'object' && providerError !== null &&
+      'message' in providerError && typeof providerError.message === 'string'
+      ? providerError.message
+      : isObject && 'error_description' in raw && typeof raw.error_description === 'string'
+        ? raw.error_description
+        : 'Meta OAuth or Graph API request failed';
+    throw new BadRequestException(message);
+  }
+  if (!isObject) throw new BadRequestException('Meta returned an invalid JSON response');
   return raw as T;
 }
 
@@ -100,6 +127,7 @@ export class SocialConnectionsService {
     } else {
       required(this.config, 'META_APP_ID');
       required(this.config, 'META_APP_SECRET');
+      required(this.config, 'META_LOGIN_CONFIG_ID');
       required(this.config, 'INSTAGRAM_REDIRECT_URI');
     }
 
@@ -197,11 +225,12 @@ export class SocialConnectionsService {
       connection.encrypted_credentials, this.config.get<string>('TOKEN_ENCRYPTION_KEY'),
     );
     if (connection.token_expires_at && connection.token_expires_at.getTime() < Date.now() + 5 * 60_000) {
-      if (provider === 'instagram') credentials = await this.refreshInstagramToken(credentials);
-      else {
-        await this.markNeedsReauth(provider, 'VK access token expired');
-        throw new UnauthorizedException('VK authorization expired; reconnect the destination');
-      }
+      await this.markNeedsReauth(provider, provider === 'instagram'
+        ? 'Meta Business Integration System User token expired'
+        : 'VK access token expired');
+      throw new UnauthorizedException(provider === 'instagram'
+        ? 'Instagram authorization expired; reconnect the destination'
+        : 'VK authorization expired; reconnect the destination');
     }
     return { ...credentials, externalId: connection.external_id };
   }
@@ -237,12 +266,15 @@ export class SocialConnectionsService {
   }
 
   private instagramAuthorizationUrl(state: string): string {
-    const url = new URL('https://www.instagram.com/oauth/authorize');
+    const url = new URL('https://www.facebook.com/dialog/oauth');
     url.searchParams.set('client_id', required(this.config, 'META_APP_ID'));
+    url.searchParams.set('config_id', required(this.config, 'META_LOGIN_CONFIG_ID'));
+    url.searchParams.set('display', 'popup');
+    url.searchParams.set('override_default_response_type', 'true');
     url.searchParams.set('redirect_uri', required(this.config, 'INSTAGRAM_REDIRECT_URI'));
     url.searchParams.set('response_type', 'code');
-    url.searchParams.set('scope', 'instagram_business_basic,instagram_business_content_publish');
     url.searchParams.set('state', state);
+    url.searchParams.set('prompt', 'login');
     return url.toString();
   }
 
@@ -257,42 +289,77 @@ export class SocialConnectionsService {
   }
 
   private async exchangeInstagramCode(code: string) {
-    const form = new URLSearchParams({
-      client_id: required(this.config, 'META_APP_ID'),
-      client_secret: required(this.config, 'META_APP_SECRET'),
-      grant_type: 'authorization_code',
-      redirect_uri: required(this.config, 'INSTAGRAM_REDIRECT_URI'),
-      code,
-    });
-    const shortToken = await parseJson<MetaTokenResponse>(await fetch(
-      'https://api.instagram.com/oauth/access_token',
-      { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form, signal: AbortSignal.timeout(15_000) },
-    ));
-    if (!shortToken.access_token) throw new BadRequestException('Instagram did not return an access token');
-    const longUrl = new URL('https://graph.instagram.com/access_token');
-    longUrl.searchParams.set('grant_type', 'ig_exchange_token');
-    longUrl.searchParams.set('client_secret', required(this.config, 'META_APP_SECRET'));
-    longUrl.searchParams.set('access_token', shortToken.access_token);
-    const longToken = await parseJson<MetaTokenResponse>(await fetch(longUrl, { signal: AbortSignal.timeout(15_000) }));
-    const longLivedExpiry = longToken.expires_in;
-    if (!longToken.access_token || typeof longLivedExpiry !== 'number' ||
-        !Number.isInteger(longLivedExpiry) || longLivedExpiry <= 0) {
-      throw new BadRequestException('Instagram did not return a valid long-lived access token and expiry');
-    }
-    const accessToken = longToken.access_token;
     const version = this.config.get<string>('META_GRAPH_API_VERSION', 'v27.0');
-    const identityUrl = new URL('https://graph.instagram.com/' + version + '/me');
-    identityUrl.searchParams.set('fields', 'user_id,username');
-    identityUrl.searchParams.set('access_token', accessToken);
-    const identity = await parseJson<MetaIdentity>(await fetch(identityUrl, { signal: AbortSignal.timeout(15_000) }));
-    const externalId = String(identity.user_id ?? identity.id ?? longToken.user_id ?? shortToken.user_id ?? '');
-    if (!externalId) throw new BadRequestException('Unable to resolve the connected Instagram account');
+    const tokenUrl = new URL('https://graph.facebook.com/' + version + '/oauth/access_token');
+    tokenUrl.searchParams.set('client_id', required(this.config, 'META_APP_ID'));
+    tokenUrl.searchParams.set('client_secret', required(this.config, 'META_APP_SECRET'));
+    tokenUrl.searchParams.set('redirect_uri', required(this.config, 'INSTAGRAM_REDIRECT_URI'));
+    tokenUrl.searchParams.set('code', code);
+
+    const token = await parseMetaJson<MetaTokenResponse>(await fetch(tokenUrl, {
+      method: 'GET',
+      signal: AbortSignal.timeout(15_000),
+    }));
+    if (!token.access_token) {
+      throw new BadRequestException('Meta did not return a Business Integration System User access token');
+    }
+
+    const accessToken = token.access_token;
+    const systemUserUrl = new URL('https://graph.facebook.com/' + version + '/me');
+    systemUserUrl.searchParams.set('fields', 'id,client_business_id');
+    systemUserUrl.searchParams.set('access_token', accessToken);
+    const systemUser = await parseMetaJson<MetaSystemUser>(await fetch(systemUserUrl, {
+      signal: AbortSignal.timeout(15_000),
+    }));
+    if (!systemUser.id) {
+      throw new BadRequestException('Meta did not identify the Business Integration System User');
+    }
+
+    const accountsUrl = new URL(
+      'https://graph.facebook.com/' + version + '/' +
+      encodeURIComponent(systemUser.id) + '/assigned_instagram_accounts',
+    );
+    accountsUrl.searchParams.set('fields', 'id,username');
+    accountsUrl.searchParams.set('access_token', accessToken);
+    const assigned = await parseMetaJson<MetaAssignedInstagramAccounts>(await fetch(accountsUrl, {
+      signal: AbortSignal.timeout(15_000),
+    }));
+    const accounts = assigned.data ?? [];
+    if (accounts.length === 0) {
+      throw new BadRequestException(
+        'No Instagram account is assigned to this Unified Login configuration. Select the professional Instagram account in Meta and reconnect.',
+      );
+    }
+    if (accounts.length > 1) {
+      throw new BadRequestException(
+        'More than one Instagram account is assigned. Comicslop is configured for one destination; leave exactly one account in the Meta configuration.',
+      );
+    }
+    const account = accounts[0];
+    if (!account?.id) {
+      throw new BadRequestException('Meta returned an Instagram account without an ID');
+    }
+
     return {
-      externalId,
-      displayName: identity.username ? '@' + identity.username : 'Instagram ' + externalId,
-      scopes: shortToken.permissions ?? ['instagram_business_basic', 'instagram_business_content_publish'],
-      expiresAt: new Date(Date.now() + longLivedExpiry * 1000),
-      credentials: { accessToken, tokenType: 'instagram' as const },
+      externalId: account.id,
+      displayName: account.username ? '@' + account.username : 'Instagram ' + account.id,
+      scopes: [
+        'instagram_basic',
+        'instagram_content_publish',
+        'instagram_manage_comments',
+        'instagram_manage_messages',
+        'ads_management',
+        'ads_read',
+      ],
+      expiresAt: typeof token.expires_in === 'number' && token.expires_in > 0
+        ? new Date(Date.now() + token.expires_in * 1000)
+        : null,
+      credentials: {
+        accessToken,
+        tokenType: 'business_system_user' as const,
+        systemUserId: systemUser.id,
+        clientBusinessId: systemUser.client_business_id,
+      },
     };
   }
 
@@ -323,38 +390,6 @@ export class SocialConnectionsService {
       expiresAt: token.expires_in ? new Date(Date.now() + token.expires_in * 1000) : null,
       credentials: { accessToken: token.access_token, tokenType: 'user' as const },
     };
-  }
-
-  private async refreshInstagramToken(credentials: SocialCredentials): Promise<SocialCredentials> {
-    const url = new URL('https://graph.instagram.com/refresh_access_token');
-    url.searchParams.set('grant_type', 'ig_refresh_token');
-    url.searchParams.set('access_token', credentials.accessToken);
-    let refreshed: MetaTokenResponse;
-    try {
-      refreshed = await parseJson<MetaTokenResponse>(
-        await fetch(url, { signal: AbortSignal.timeout(15_000) }),
-      );
-    } catch {
-      await this.markNeedsReauth('instagram', 'Instagram token refresh was rejected');
-      throw new UnauthorizedException('Instagram authorization needs to be renewed');
-    }
-    const refreshedExpiry = refreshed.expires_in;
-    if (!refreshed.access_token || typeof refreshedExpiry !== 'number' ||
-        !Number.isInteger(refreshedExpiry) || refreshedExpiry <= 0) {
-      await this.markNeedsReauth('instagram', 'Instagram token refresh returned no valid expiry');
-      throw new UnauthorizedException('Instagram authorization needs to be renewed');
-    }
-    const next = { accessToken: refreshed.access_token, tokenType: 'instagram' as const };
-    const encrypted = encryptJson(next, this.config.get<string>('TOKEN_ENCRYPTION_KEY'));
-    await this.database.query(
-      'UPDATE social_connections SET encrypted_credentials = $1::jsonb, token_expires_at = $2::timestamptz, last_validated_at = now(), updated_at = now() WHERE provider = \'instagram\' AND status = \'connected\'',
-      [JSON.stringify(encrypted), new Date(Date.now() + refreshedExpiry * 1000).toISOString()],
-    );
-    await this.database.query(
-      'INSERT INTO audit_events (event_type, subject_type, subject_id) VALUES ($1, $2, $3)',
-      ['social.token_refreshed', 'social_connection', 'instagram'],
-    );
-    return next;
   }
 
   private toSummary(row: {
