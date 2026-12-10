@@ -1,8 +1,8 @@
-import { MockTextGenerationProvider } from './text-providers';
+import { DeterministicTextGenerationProvider } from '../../test/fixtures/generation-providers';
 import { StoryQualityService } from './story-quality.service';
 
 describe('StoryQualityService', () => {
-  const provider = new MockTextGenerationProvider();
+  const provider = new DeterministicTextGenerationProvider();
   const quality = new StoryQualityService();
 
   it('accepts a coherent story with explicit transitions and object continuity', async () => {
