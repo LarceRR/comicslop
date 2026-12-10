@@ -50,7 +50,7 @@ Local storage is suitable only for development or a single persistent host. For 
 
 Do not make the bucket writable/listable to the public. Public read access is limited to object URLs used by Instagram to fetch media. The current storage layer does not implement image transcoding; choose an image provider/output that produces supported JPEGs for Instagram.
 
-## 6. Scheduling and quota
+Before the first social-media test, run `npm run storage:check`. It uploads a temporary text object to R2, reads it back through the S3 API and through the generated presigned HTTPS URL, verifies its bytes, then deletes it. The command prints no credentials. Keep `MEDIA_PUBLIC_BASE_URL` empty when using the built-in R2 presigned URLs; no public bucket or `r2.dev` endpoint is required.\n\n## 6. Scheduling and quota
 
 GET /api/v1/production/schedule returns the current timezone, active days, time window, daily quota, pause state and local usage. PATCH the same resource to update settings. Default quota is four logical comics per owner-local day. Each comic is one generation unit even when delivered to two platforms. Pausing prevents new scheduled generation; already accepted runs and publication deliveries remain durable.
 

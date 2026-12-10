@@ -1,0 +1,72 @@
+import 'dotenv/config';
+import { randomUUID } from 'node:crypto';
+import { ConfigService } from '@nestjs/config';
+import { MediaStorageService } from '../src/media/media-storage.service';
+
+const REQUIRED_SETTINGS = [
+  'R2_ENDPOINT',
+  'R2_BUCKET',
+  'R2_ACCESS_KEY_ID',
+  'R2_SECRET_ACCESS_KEY',
+] as const;
+
+async function main(): Promise<void> {
+  const missing = REQUIRED_SETTINGS.filter((name) => !process.env[name]?.trim());
+  if (process.env.MEDIA_DRIVER !== 'r2') {
+    throw new Error('MEDIA_DRIVER must be set to r2');
+  }
+  if (missing.length) {
+    throw new Error('Missing R2 settings: ' + missing.join(', '));
+  }
+
+  const storage = new MediaStorageService(new ConfigService({ ...process.env }));
+  const id = randomUUID();
+  const key = 'comicslop-smoke/' + id + '.txt';
+  const payload = Buffer.from('comicslop-r2-smoke:' + id, 'utf8');
+  let uploaded = false;
+  let stage = 'upload';
+
+  try {
+    await storage.put(key, payload, 'text/plain');
+    uploaded = true;
+    process.stdout.write('R2 upload: OK\n');
+
+    stage = 'direct download';
+    const downloaded = await storage.get(key, 'r2');
+    if (!downloaded.equals(payload)) {
+      throw new Error('R2 direct download content checksum mismatch');
+    }
+    process.stdout.write('R2 direct download: OK\n');
+
+    stage = 'presigned HTTPS download';
+    const publicUrl = new URL(await storage.publicUrl(id, key, 'r2'));
+    if (publicUrl.protocol !== 'https:') {
+      throw new Error('R2 public media URL must use HTTPS');
+    }
+    const response = await fetch(publicUrl, { signal: AbortSignal.timeout(30_000) });
+    if (!response.ok) {
+      throw new Error('R2 presigned download returned HTTP ' + String(response.status));
+    }
+    const publicBytes = Buffer.from(await response.arrayBuffer());
+    if (!publicBytes.equals(payload)) {
+      throw new Error('R2 presigned download content checksum mismatch');
+    }
+    process.stdout.write('R2 presigned HTTPS download: OK\n');
+  } finally {
+    if (uploaded) {
+      stage = 'cleanup';
+      await storage.remove(key, 'r2');
+      process.stdout.write('R2 cleanup: OK\n');
+    }
+  }
+}
+
+main().catch((error: unknown) => {
+  const name = error instanceof Error ? error.name : 'UnknownError';
+  const message = error instanceof Error ? error.message : '';
+  const safeDetail = /^(MEDIA_DRIVER must be set to r2|Missing R2 settings: [A-Z0-9_, ]+|R2 storage request failed with HTTP [0-9]{3}|R2 presigned download returned HTTP [0-9]{3}|R2 direct download content checksum mismatch|R2 presigned download content checksum mismatch|R2 public media URL must use HTTPS)$/.test(message)
+    ? message
+    : name;
+  process.stderr.write('R2 smoke check failed: ' + safeDetail + '. No credentials were printed.\n');
+  process.exitCode = 1;
+});
