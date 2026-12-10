@@ -1,4 +1,4 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { comicStorySchema, reviewDiagnosticsSchema } from './story.schema';
 import Replicate from 'replicate';
@@ -51,7 +51,7 @@ function outputText(output: unknown): string {
 @Injectable()
 export class ReplicateTextGenerationProvider implements TextGenerationProvider {
   private client?: Replicate;
-  constructor(private readonly config: ConfigService) {}
+  constructor(@Inject(ConfigService) private readonly config: ConfigService) {}
 
   async generateStory(brief: string): Promise<ComicStory> {
     const content = await this.complete(STORY_INSTRUCTIONS, 'Comic brief:\n' + brief, 4096);
@@ -99,7 +99,7 @@ export class ReplicateTextGenerationProvider implements TextGenerationProvider {
 @Injectable()
 export class ReplicateImageGenerationProvider implements ImageGenerationProvider {
   private client?: Replicate;
-  constructor(private readonly config: ConfigService) {}
+  constructor(@Inject(ConfigService) private readonly config: ConfigService) {}
 
   async generateImage(prompt: string): Promise<GeneratedImage> {
     const model = this.config.get<string>('REPLICATE_IMAGE_MODEL', 'kwaivgi/kling-v4-image') as Parameters<Replicate['run']>[0];
