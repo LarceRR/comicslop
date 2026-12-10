@@ -25,7 +25,8 @@
     "test:integration": "jest --config jest.integration.config.cjs --runInBand",
     "db:migrate": "node dist/infrastructure/database/migrate.js",
     "db:migrate:dev": "tsx src/infrastructure/database/migrate.ts",
-    "security:rotate-token-key": "tsx src/scripts/rotate-social-token-key.ts"
+    "security:rotate-token-key": "tsx src/scripts/rotate-social-token-key.ts",
+    "env:migrate-replicate": "node scripts/migrate-replicate-env.mjs"
   },
   "dependencies": {
     "@nestjs/common": "12.5.0",
@@ -42,7 +43,8 @@
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
     "sharp": "^0.34.5",
-    "zod": "4.1.12"
+    "zod": "4.1.12",
+    "replicate": "1.4.0"
   },
   "devDependencies": {
     "@eslint/js": "9.39.1",

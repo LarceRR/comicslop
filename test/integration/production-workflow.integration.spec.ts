@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { MediaService } from '../../src/media/media.service';
 import { MediaStorageService } from '../../src/media/media-storage.service';
-import { MockImageGenerationProvider, MockTextGenerationProvider } from '../../src/production/text-providers';
+import { DeterministicImageGenerationProvider, DeterministicTextGenerationProvider } from '../fixtures/generation-providers';
 import { ProductionService } from '../../src/production/production.service';
 import { StoryQualityService } from '../../src/production/story-quality.service';
 import { PublicationService } from '../../src/publication/publication.service';
@@ -40,8 +40,6 @@ describe('single-owner comic workflow integration', () => {
     const config = new ConfigService({
       OWNER_TIMEZONE: 'Europe/Amsterdam',
       DAILY_GENERATION_QUOTA: 4,
-      TEXT_PROVIDER: 'mock',
-      IMAGE_PROVIDER: 'mock',
       SOCIAL_PROVIDER_MODE: 'mock',
       MEDIA_DRIVER: 'local',
       MEDIA_LOCAL_DIR: directory,
@@ -54,7 +52,7 @@ describe('single-owner comic workflow integration', () => {
       new VkPublicationAdapter(config), new InstagramPublicationAdapter(config),
     );
     const production = new ProductionService(
-      pool, new MockTextGenerationProvider(), new MockImageGenerationProvider(),
+      pool, new DeterministicTextGenerationProvider(), new DeterministicImageGenerationProvider(),
       media, publication, new StoryQualityService(), config,
     );
     try {

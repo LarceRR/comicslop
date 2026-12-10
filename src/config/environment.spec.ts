@@ -10,6 +10,9 @@ describe('validateEnvironment', () => {
     expect(result.HOST).toBe('127.0.0.1');
     expect(result.PORT).toBe(3000);
     expect(result.REDIS_URL).toBe('redis://localhost:6379');
+    expect(result.REPLICATE_TEXT_MODEL).toBe('ibm-granite/granite-3.1-8b-instruct');
+    expect(result.REPLICATE_IMAGE_MODEL).toBe('kwaivgi/kling-v4-image');
+    expect(result.REPLICATE_IMAGE_RESOLUTION).toBe('2k');
   });
 
   it('rejects a missing database URL with an actionable error', () => {
@@ -48,9 +51,6 @@ describe('validateEnvironment', () => {
   it('accepts the checked-in env example with optional URL and secret fields left blank', () => {
     expect(() => validateEnvironment({
       DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
-      QWEN_TEXT_BASE_URL: '',
-      QWEN_IMAGE_ENDPOINT: '',
-      QWEN_IMAGE_TASKS_ENDPOINT: '',
       VK_REDIRECT_URI: '',
       INSTAGRAM_REDIRECT_URI: '',
       MEDIA_PUBLIC_BASE_URL: '',
@@ -58,6 +58,7 @@ describe('validateEnvironment', () => {
       OWNER_PASSWORD_HASH: '',
       TOKEN_ENCRYPTION_KEY: '',
       METRICS_BEARER_TOKEN: '',
+      REPLICATE_API_TOKEN: '',
     })).not.toThrow();
   });
 });

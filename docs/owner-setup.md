@@ -20,9 +20,11 @@ Set the outputs as OWNER_PASSWORD_HASH and TOKEN_ENCRYPTION_KEY in the deploymen
 
 Login with POST /api/v1/owner/session. The response sets an HttpOnly, SameSite=Lax cookie. Do not expose the API without TLS and owner authentication.
 
-## 2. Qwen providers
+## 2. Replicate generation
 
-Mock providers are the default and require no credentials. To use Qwen, set TEXT_PROVIDER=qwen and/or IMAGE_PROVIDER=qwen, QWEN_API_KEY and the corresponding QWEN_TEXT_BASE_URL / QWEN_IMAGE_ENDPOINT. Set QWEN_TEXT_MODEL, QWEN_IMAGE_MODEL and QWEN_IMAGE_TASKS_ENDPOINT if the account's DashScope endpoint differs from the default task URL. The exact endpoint and model availability depend on the owner's Qwen region/account. Missing configuration produces an actionable error when a generation stage is invoked; it does not prevent startup.
+Comic generation uses Replicate exclusively; there is no mock or Qwen runtime fallback. Set REPLICATE_API_TOKEN from your Replicate account. The default text model is ibm-granite/granite-3.1-8b-instruct and the image model is kwaivgi/kling-v4-image. Kling is pinned to resolution=2k and num_images=1 to limit image-generation costs. The default aspect ratio is auto. You can override the model identifiers with REPLICATE_TEXT_MODEL and REPLICATE_IMAGE_MODEL, but the schema only accepts 2k resolution, preventing an accidental higher-resolution run through .env. If the Replicate token is missing, the generation stage fails with an actionable error; the application can still start.
+
+The 70% Kling Image 4.0 promotion runs through December 31, 2026. At the promoted 2K rate, a single output image is listed at $0.0189; the standard listed rate is $0.063. Text generation is billed separately by tokens. Check the current Replicate model page before estimating future costs.
 
 ## 3. VK destination
 
@@ -40,7 +42,7 @@ The implemented Instagram Login scope set is instagram_business_basic and instag
 
 Instagram image publishing requires public HTTPS media URLs and JPEG image assets. Ensure MEDIA_PUBLIC_BASE_URL resolves publicly and that the configured object store/CDN returns each object without requiring owner cookies. The adapter creates child containers, waits for processing, creates the carousel container and publishes it. The adapter currently validates a maximum of 10 images and the documented 4:5–1.91:1 aspect ratio range; re-check current Meta documentation and app permissions before live rollout.
 
-Meta app mode, app roles, account eligibility and permission review requirements depend on the app's use case and account. This is a private owner integration, not third-party creator onboarding. Confirm the current dashboard requirements before assuming the app is eligible to publish. Automated CI uses mocks and does not prove a real account can publish.
+Meta app mode, app roles, account eligibility and permission review requirements depend on the app's use case and account. This is a private owner integration, not third-party creator onboarding. Confirm the current dashboard requirements before assuming the app is eligible to publish. Automated CI uses deterministic test-only generation fixtures and social-adapter doubles; it does not prove the configured Replicate or social accounts can complete live requests.
 
 ## 5. Media storage
 
@@ -54,8 +56,8 @@ GET /api/v1/production/schedule returns the current timezone, active days, time 
 
 ## 7. First safe test
 
-1. Keep SOCIAL_PROVIDER_MODE=mock and TEXT_PROVIDER=mock / IMAGE_PROVIDER=mock.
-2. Log in and create a generation with a unique Idempotency-Key.
+1. Keep SOCIAL_PROVIDER_MODE=mock. Generation uses the real Replicate models and consumes Replicate credits.
+2. Confirm REPLICATE_API_TOKEN is set, then log in and create one generation with a unique Idempotency-Key.
 3. Inspect the run until it is ready; verify ordered slides and QA diagnostics.
 4. Inspect the distribution and both mock deliveries.
 5. Only after owner OAuth and media URL checks, switch SOCIAL_PROVIDER_MODE=live and publish to dedicated test destinations.

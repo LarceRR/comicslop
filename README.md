@@ -10,7 +10,7 @@ One owner operates the control panel and connects one Instagram professional acc
 
 - Owner password login and revocable HttpOnly session cookie.
 - OAuth state bound to the owner session and provider; encrypted social credentials and connection lifecycle.
-- Provider-based comic generation pipeline with mock and optional Qwen text/image providers.
+- Provider-based comic generation pipeline using Replicate for Granite text generation and Kling Image 4.0 panel generation.
 - Structured story schema, deterministic continuity/consent checks, critique/revision stage and visual completeness gate.
 - PostgreSQL-backed daily quota (default four, owner IANA timezone), scheduling settings and pause/resume.
 - Durable DB outbox + BullMQ workers, bounded retry handling and worker recovery.
@@ -21,7 +21,7 @@ One owner operates the control panel and connects one Instagram professional acc
 
 ## Important external prerequisites
 
-Code readiness does not mean a provider account is already authorized. Qwen, VK, Meta and R2 credentials are optional at boot; the default provider mode is mock. Live publishing requires the owner's own approved/authorized accounts, correct permissions, a reachable HTTPS media origin and a verified platform setup. See docs/owner-setup.md for exact configuration and known limitations.
+Code readiness does not mean provider accounts are already authorized. Replicate credentials are required when a generation stage runs; VK, Meta and R2 credentials are configured separately. Social publishing can remain in mock mode until the owner's own approved/authorized accounts, correct permissions, a reachable HTTPS media origin and a verified platform setup are ready. See docs/owner-setup.md for exact configuration and known limitations.
 
 VK photo-wall upload uses a user access token with the required permissions and community admin rights; the destination is still the configured community and posts are published with from_group=1. A community token alone is not sufficient for the photo upload sequence.
 
@@ -69,4 +69,4 @@ All control-plane endpoints except health and signed public media require the ow
 
 ## Scope and live acceptance
 
-The automated CI suite uses deterministic providers, local infrastructure and mocked HTTP; it does not call real platform APIs. Real VK and Instagram test posts require the owner's credentials and dedicated test destinations and must be performed manually after setup. Never commit tokens, passwords, API keys or signed URLs.
+The automated CI suite uses deterministic test-only generation fixtures, local infrastructure and mocked HTTP; it does not call Replicate or real social platform APIs. Real VK and Instagram test posts require the owner's credentials and dedicated test destinations and must be performed manually after setup. Never commit tokens, passwords, API keys or signed URLs.

@@ -92,6 +92,8 @@ function safeErrorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : 'Unexpected generation failure';
   return message
     .replace(/(access_token|client_secret|api[_-]?key|authorization)=([^&\s]+)/gi, '$1=[REDACTED]')
+    .replace(/Bearer\s+[^\s,;]+/gi, 'Bearer [REDACTED]')
+    .replace(/\br8_[A-Za-z0-9_-]{10,}\b/g, '[REDACTED]')
     .slice(0, 500);
 }
 
@@ -289,7 +291,7 @@ export class ProductionService {
         story = await this.runStage(
           run.id,
           'story_draft',
-          this.providerName(this.config.get<string>('TEXT_PROVIDER', 'mock')),
+          'replicate',
           { brief: run.brief },
           () => this.textProvider.generateStory(run.brief),
         );
@@ -299,7 +301,7 @@ export class ProductionService {
       const diagnostics = await this.runStage(
         run.id,
         'story_critique',
-        this.providerName(this.config.get<string>('TEXT_PROVIDER', 'mock')),
+        'replicate',
         { storyTitle: story.title },
         async () => {
           const deterministic = this.quality.evaluate(story as ComicStory);
@@ -314,7 +316,7 @@ export class ProductionService {
         const revised = await this.runStage(
           run.id,
           'story_revision',
-          this.providerName(this.config.get<string>('TEXT_PROVIDER', 'mock')),
+          'replicate',
           { diagnostics: finalDiagnostics },
           () => this.textProvider.reviseStory(finalStory, finalDiagnostics),
         );
@@ -322,7 +324,7 @@ export class ProductionService {
         finalDiagnostics = await this.runStage(
           run.id,
           'story_recheck',
-          this.providerName(this.config.get<string>('TEXT_PROVIDER', 'mock')),
+          'replicate',
           { storyTitle: finalStory.title },
           async () => this.combineDiagnostics(
             this.quality.evaluate(finalStory),
@@ -350,7 +352,7 @@ export class ProductionService {
       await this.runStage(
         run.id,
         'image_generation',
-        this.providerName(this.config.get<string>('IMAGE_PROVIDER', 'mock')),
+        'replicate',
         { panelCount: finalStory.panels.length },
         async () => {
           const existing = await this.media.listSlides(contentId);
@@ -494,10 +496,6 @@ export class ProductionService {
       if (!previous || diagnostic.severity === 'blocking') unique.set(key, diagnostic);
     }
     return Array.from(unique.values());
-  }
-
-  private providerName(value: string): string {
-    return value === 'qwen' ? 'qwen' : 'mock';
   }
 
   private serializeRun(run: GenerationRunRow) {
