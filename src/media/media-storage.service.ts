@@ -187,7 +187,10 @@ export class MediaStorageService {
       signal: AbortSignal.timeout(30_000),
     });
     if (!response.ok && !(method === 'DELETE' && response.status === 404)) {
-      throw new Error('R2 storage request failed with HTTP ' + String(response.status));
+      const errorBody = await response.text().catch(() => '');
+      const code = errorBody.match(/<Code>\s*([^<]+)\s*<\/Code>/i)?.[1]?.trim();
+      const safeCode = code && /^[A-Za-z0-9._-]{1,80}$/.test(code) ? ' (' + code + ')' : '';
+      throw new Error('R2 storage request failed with HTTP ' + String(response.status) + safeCode);
     }
     return response;
   }

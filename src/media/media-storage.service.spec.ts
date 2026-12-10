@@ -87,6 +87,17 @@ describe('MediaStorageService R2 driver', () => {
     expect(url.toString()).not.toContain('test-secret-key');
   });
 
+
+  it('includes a safe S3 error code without returning the provider response body', async () => {
+    jest.spyOn(global, 'fetch').mockResolvedValueOnce(new Response(
+      '<Error><Code>SignatureDoesNotMatch</Code><Message>Request signature mismatch</Message></Error>',
+      { status: 403 },
+    ));
+    const storage = makeStorage();
+    await expect(storage.put('content-1/slide.jpg', Buffer.from('bytes'), 'image/jpeg'))
+      .rejects.toThrow('R2 storage request failed with HTTP 403 (SignatureDoesNotMatch)');
+  });
+
   it('surfaces object-storage outages so the durable upload intent can be retried', async () => {
     jest.spyOn(global, 'fetch').mockRejectedValueOnce(new Error('network unavailable'));
     const storage = makeStorage();
