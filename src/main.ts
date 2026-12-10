@@ -9,7 +9,7 @@ async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, { bufferLogs: true, bodyParser: false });
   app.use(json({ limit: '25mb' }));
   const config = app.get(ConfigService);
-  const logger = app.get(PinoLogger);
+  const logger = await app.resolve(PinoLogger);
 
   app.useLogger(app.get(Logger));
   app.setGlobalPrefix(config.getOrThrow<string>('API_PREFIX'));
