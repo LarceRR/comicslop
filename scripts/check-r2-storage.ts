@@ -10,6 +10,22 @@ const REQUIRED_SETTINGS = [
   'R2_SECRET_ACCESS_KEY',
 ] as const;
 
+function safeFailureDetail(error: unknown): string {
+  const name = error instanceof Error ? error.name : 'UnknownError';
+  const message = error instanceof Error ? error.message : '';
+  const safeMessage = /^(MEDIA_DRIVER must be set to r2|Missing R2 settings: [A-Z0-9_, ]+|R2 storage request failed with HTTP [0-9]{3}(?: \([A-Za-z0-9._-]{1,80}\))?|R2 presigned download returned HTTP [0-9]{3}|R2 direct download content checksum mismatch|R2 presigned download content checksum mismatch|R2 public media URL must use HTTPS)$/.test(message);
+  if (safeMessage) return message;
+  if (message === 'fetch failed') {
+    const cause = error instanceof Error ? error.cause : undefined;
+    const causeCode = cause instanceof Error && 'code' in cause ? cause.code : undefined;
+    const safeCauseCode = typeof causeCode === 'string' && /^[A-Z0-9_]{1,40}$/.test(causeCode)
+      ? ' (' + causeCode + ')'
+      : '';
+    return 'fetch failed' + safeCauseCode;
+  }
+  return name;
+}
+
 async function main(): Promise<void> {
   let operation = 'configuration';
   try {
@@ -62,12 +78,7 @@ async function main(): Promise<void> {
       }
     }
   } catch (error: unknown) {
-    const name = error instanceof Error ? error.name : 'UnknownError';
-    const message = error instanceof Error ? error.message : '';
-    const safeDetail = /^(MEDIA_DRIVER must be set to r2|Missing R2 settings: [A-Z0-9_, ]+|R2 storage request failed with HTTP [0-9]{3}(?: \([A-Za-z0-9._-]{1,80}\))?|R2 presigned download returned HTTP [0-9]{3}|R2 direct download content checksum mismatch|R2 presigned download content checksum mismatch|R2 public media URL must use HTTPS)$/.test(message)
-      ? message
-      : name;
-    process.stderr.write('R2 smoke check failed during ' + operation + ': ' + safeDetail + '. No credentials were printed.\n');
+    process.stderr.write('R2 smoke check failed during ' + operation + ': ' + safeFailureDetail(error) + '. No credentials were printed.\n');
     process.exitCode = 1;
   }
 }
