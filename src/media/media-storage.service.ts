@@ -6,7 +6,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 
 export interface StoredMedia {
   key: string;
@@ -34,6 +34,30 @@ function signingKey(secret: string, date: string, region: string): Buffer {
   return hmac(serviceKey, 'aws4_request');
 }
 
+function resolveLocalPath(root: string, key: string): string {
+  const segments = key.split('/');
+  if (
+    !key ||
+    key.includes('\\\\') ||
+    key.includes(':') ||
+    segments.some((segment) => segment === '' || segment === '.' || segment === '..')
+  ) {
+    throw new Error('Invalid media storage key');
+  }
+
+  const destination = resolve(root, key);
+  const relativePath = relative(root, destination);
+  if (
+    !relativePath ||
+    relativePath === '..' ||
+    relativePath.startsWith('..' + sep) ||
+    isAbsolute(relativePath)
+  ) {
+    throw new Error('Invalid media storage key');
+  }
+  return destination;
+}
+
 @Injectable()
 export class MediaStorageService {
   constructor(@Inject(ConfigService) private readonly config: ConfigService) {}
@@ -45,10 +69,7 @@ export class MediaStorageService {
   async put(key: string, bytes: Buffer, mimeType: string): Promise<StoredMedia> {
     if (this.driver === 'local') {
       const root = resolve(this.config.get<string>('MEDIA_LOCAL_DIR', './var/media'));
-      const destination = resolve(root, key);
-      if (!destination.startsWith(root + '/')) {
-        throw new Error('Invalid media storage key');
-      }
+      const destination = resolveLocalPath(root, key);
       await mkdir(dirname(destination), { recursive: true });
       await writeFile(destination, bytes, { flag: 'wx' });
       return { key, driver: 'local' };
@@ -60,8 +81,7 @@ export class MediaStorageService {
   async get(key: string, driver: 'local' | 'r2'): Promise<Buffer> {
     if (driver === 'local') {
       const root = resolve(this.config.get<string>('MEDIA_LOCAL_DIR', './var/media'));
-      const file = resolve(root, key);
-      if (!file.startsWith(root + '/')) throw new Error('Invalid media storage key');
+      const file = resolveLocalPath(root, key);
       return readFile(file);
     }
     const response = await this.r2Request('GET', key);
@@ -71,8 +91,7 @@ export class MediaStorageService {
   async remove(key: string, driver: 'local' | 'r2'): Promise<void> {
     if (driver === 'local') {
       const root = resolve(this.config.get<string>('MEDIA_LOCAL_DIR', './var/media'));
-      const file = resolve(root, key);
-      if (!file.startsWith(root + '/')) throw new Error('Invalid media storage key');
+      const file = resolveLocalPath(root, key);
       await rm(file, { force: true });
       return;
     }

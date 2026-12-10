@@ -31,8 +31,14 @@ describe('MediaStorageService local driver', () => {
     await expect(readFile(join(directory, stored.key))).rejects.toThrow();
   });
 
-  it('rejects storage path traversal', async () => {
-    await expect(storage.put('../outside.png', Buffer.from('x'), 'image/png')).rejects.toThrow(
+  it.each([
+    '../outside.png',
+    '..\\\\outside.png',
+    '/outside.png',
+    'C:\\\\outside.png',
+    '',
+  ])('rejects unsafe storage key %p', async (key) => {
+    await expect(storage.put(key, Buffer.from('x'), 'image/png')).rejects.toThrow(
       'Invalid media storage key',
     );
   });
