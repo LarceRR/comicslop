@@ -51,6 +51,10 @@ const environmentSchema = z.object({
   VK_API_VERSION: z.string().default('5.199'),
   META_APP_ID: z.string().optional(),
   META_APP_SECRET: z.string().optional(),
+  META_LOGIN_CONFIG_ID: z.preprocess(
+    (value) => value === '' ? undefined : value,
+    z.string().regex(/^\\d+$/).optional(),
+  ),
   INSTAGRAM_REDIRECT_URI: optionalUrl,
   META_GRAPH_API_VERSION: z.string().default('v27.0'),
   SOCIAL_PROVIDER_MODE: z.enum(['mock', 'live']).default('mock'),
