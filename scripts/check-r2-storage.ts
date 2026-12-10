@@ -27,7 +27,7 @@ function safeFailureDetail(error: unknown): string {
 }
 
 async function main(): Promise<void> {
-  let operation = 'configuration';
+  const operation = { value: 'configuration' };
   try {
     const missing = REQUIRED_SETTINGS.filter((name) => !process.env[name]?.trim());
     if (process.env.MEDIA_DRIVER !== 'r2') {
@@ -42,21 +42,21 @@ async function main(): Promise<void> {
     const key = 'comicslop-smoke/' + id + '.txt';
     const payload = Buffer.from('comicslop-r2-smoke:' + id, 'utf8');
     let uploaded = false;
-    operation = 'upload';
+    operation.value = 'upload';
 
     try {
       await storage.put(key, payload, 'text/plain');
       uploaded = true;
       process.stdout.write('R2 upload: OK\n');
 
-      operation = 'direct download';
+      operation.value = 'direct download';
       const downloaded = await storage.get(key, 'r2');
       if (!downloaded.equals(payload)) {
         throw new Error('R2 direct download content checksum mismatch');
       }
       process.stdout.write('R2 direct download: OK\n');
 
-      operation = 'presigned HTTPS download';
+      operation.value = 'presigned HTTPS download';
       const publicUrl = new URL(await storage.publicUrl(id, key, 'r2'));
       if (publicUrl.protocol !== 'https:') {
         throw new Error('R2 public media URL must use HTTPS');
@@ -72,13 +72,13 @@ async function main(): Promise<void> {
       process.stdout.write('R2 presigned HTTPS download: OK\n');
     } finally {
       if (uploaded) {
-        operation = 'cleanup';
+        operation.value = 'cleanup';
         await storage.remove(key, 'r2');
         process.stdout.write('R2 cleanup: OK\n');
       }
     }
   } catch (error: unknown) {
-    process.stderr.write('R2 smoke check failed during ' + operation + ': ' + safeFailureDetail(error) + '. No credentials were printed.\n');
+    process.stderr.write('R2 smoke check failed during ' + operation.value + ': ' + safeFailureDetail(error) + '. No credentials were printed.\n');
     process.exitCode = 1;
   }
 }
