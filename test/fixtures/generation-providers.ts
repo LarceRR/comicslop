@@ -70,6 +70,6 @@ const FIXTURE_PNG = Buffer.from(
 
 export class DeterministicImageGenerationProvider implements ImageGenerationProvider {
   async generateImage(): Promise<GeneratedImage> {
-    return { bytes: MOCK_PNG, mimeType: 'image/png' };
+    return { bytes: FIXTURE_PNG, mimeType: 'image/png' };
   }
 }
