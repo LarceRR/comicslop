@@ -24,21 +24,18 @@ async function main(): Promise<void> {
   const key = 'comicslop-smoke/' + id + '.txt';
   const payload = Buffer.from('comicslop-r2-smoke:' + id, 'utf8');
   let uploaded = false;
-  let stage = 'upload';
 
   try {
     await storage.put(key, payload, 'text/plain');
     uploaded = true;
     process.stdout.write('R2 upload: OK\n');
 
-    stage = 'direct download';
     const downloaded = await storage.get(key, 'r2');
     if (!downloaded.equals(payload)) {
       throw new Error('R2 direct download content checksum mismatch');
     }
     process.stdout.write('R2 direct download: OK\n');
 
-    stage = 'presigned HTTPS download';
     const publicUrl = new URL(await storage.publicUrl(id, key, 'r2'));
     if (publicUrl.protocol !== 'https:') {
       throw new Error('R2 public media URL must use HTTPS');
@@ -54,7 +51,6 @@ async function main(): Promise<void> {
     process.stdout.write('R2 presigned HTTPS download: OK\n');
   } finally {
     if (uploaded) {
-      stage = 'cleanup';
       await storage.remove(key, 'r2');
       process.stdout.write('R2 cleanup: OK\n');
     }
