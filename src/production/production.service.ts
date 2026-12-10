@@ -85,7 +85,7 @@ function isRetryableGenerationFailure(error: unknown): boolean {
   return error.name === 'AbortError' ||
     error.name === 'TimeoutError' ||
     error.name === 'TypeError' ||
-    /fetch failed|network|socket|econnreset|etimedout|timed out|http 429|http 5\d\d/.test(message);
+    /fetch failed|network|socket|econnreset|etimedout|timed out|(?:http|status)\s*429|\b5\d\d\b/.test(message);
 }
 
 function safeErrorMessage(error: unknown): string {
