@@ -33,9 +33,9 @@ describe('MediaStorageService local driver', () => {
 
   it.each([
     '../outside.png',
-    '..\\\\outside.png',
+    '..\\outside.png',
     '/outside.png',
-    'C:\\\\outside.png',
+    'C:\\outside.png',
     '',
   ])('rejects unsafe storage key %p', async (key) => {
     await expect(storage.put(key, Buffer.from('x'), 'image/png')).rejects.toThrow(

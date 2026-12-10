@@ -38,7 +38,7 @@ function resolveLocalPath(root: string, key: string): string {
   const segments = key.split('/');
   if (
     !key ||
-    key.includes('\\\\') ||
+    key.includes('\\') ||
     key.includes(':') ||
     segments.some((segment) => segment === '' || segment === '.' || segment === '..')
   ) {
