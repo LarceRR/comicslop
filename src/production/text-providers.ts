@@ -79,7 +79,7 @@ export class ReplicateTextGenerationProvider implements TextGenerationProvider {
   }
 
   private async complete(systemPrompt: string, prompt: string, maxTokens: number): Promise<string> {
-    const model = this.config.get<string>('REPLICATE_TEXT_MODEL', 'ibm-granite/granite-3.1-8b-instruct') as any;
+    const model = this.config.get<string>('REPLICATE_TEXT_MODEL', 'ibm-granite/granite-3.1-8b-instruct') as Parameters<Replicate['run']>[0];
     const output: unknown = await this.getClient().run(model, {
       input: { prompt, system_prompt: systemPrompt, temperature: 0.6, max_tokens: maxTokens, min_tokens: 0, top_p: 0.9, top_k: 50 },
       wait: { mode: 'block', interval: 1_000, timeout: 180_000 },
@@ -102,7 +102,7 @@ export class ReplicateImageGenerationProvider implements ImageGenerationProvider
   constructor(private readonly config: ConfigService) {}
 
   async generateImage(prompt: string): Promise<GeneratedImage> {
-    const model = this.config.get<string>('REPLICATE_IMAGE_MODEL', 'kwaivgi/kling-v4-image') as any;
+    const model = this.config.get<string>('REPLICATE_IMAGE_MODEL', 'kwaivgi/kling-v4-image') as Parameters<Replicate['run']>[0];
     const resolution = this.config.get<'2k'>('REPLICATE_IMAGE_RESOLUTION', '2k');
     const aspectRatio = this.config.get<string>('REPLICATE_IMAGE_ASPECT_RATIO', 'auto');
     const output: unknown = await this.getClient().run(model, {
