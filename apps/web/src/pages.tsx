@@ -657,10 +657,14 @@ export function ConnectionsPage() {
     mutationFn: (provider: string) => api<Json>('/api/v1/connections/' + provider, { method: 'DELETE' }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['connections'] }),
   });
+  const refreshPermissions = useMutation({
+    mutationFn: () => api<Json>('/api/v1/connections/instagram/permissions/refresh', { method: 'POST' }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['connections'] }),
+  });
   return <>
     <PageHeader title="Connections" description="Social publishing accounts and OAuth permissions"/>
     {oauthMessage && <div className={oauthMessage.type === 'success' ? 'inline-success' : 'inline-error'} role="status">{oauthMessage.text}</div>}
-    <MutationError error={connect.error || disconnect.error}/>
+    <MutationError error={connect.error || disconnect.error || refreshPermissions.error}/>
     {connections.isLoading ? <LoadingState rows={2}/> : connections.isError ? <ErrorState error={connections.error} onRetry={() => void connections.refetch()}/> : <>
       <div className="card-grid">{['instagram', 'vk'].map((provider) => {
         const connection = connections.data?.find((item) => item.provider === provider);
@@ -677,6 +681,7 @@ export function ConnectionsPage() {
             <div><dt>Last validation</dt><dd>{formatDate(connection.lastValidatedAt)}</dd></div>
           </dl>}
           <div className="card-actions connection-actions"><button className="primary-button" disabled={connect.isPending} onClick={() => connect.mutate({ provider, replace: Boolean(connection) })}>{connection ? 'Reconnect account' : 'Connect account'}</button>
+            {provider === 'instagram' && connection && <button className="secondary-button" disabled={refreshPermissions.isPending} onClick={() => refreshPermissions.mutate()}>{refreshPermissions.isPending ? 'Checking…' : 'Refresh permissions'}</button>}
             {connection && <button className="danger-button" disabled={disconnect.isPending} onClick={() => setConfirmDisconnect(provider)}>Disconnect</button>}</div>
           {confirmDisconnect === provider && <ConfirmInline title={'Disconnect ' + provider + '?'} description="This removes the stored credentials and may leave pending deliveries unable to publish until reconnected." onCancel={() => setConfirmDisconnect('')} onConfirm={() => { disconnect.mutate(provider); setConfirmDisconnect(''); }} busy={disconnect.isPending} confirmLabel="Disconnect"/>}
         </article>;
