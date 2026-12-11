@@ -77,7 +77,9 @@ function AppShell({ children }: { children: ReactNode }) {
       'publication.published', 'publication.failed', 'publication.unknown', 'publication.needs_reauth',
       'publication.scheduled', 'publication.reconciled',
       'social.connected', 'social.disconnected', 'social.needs_reauth',
-      'prompt.updated', 'prompt.version_created', 'prompt.version_activated', 'content.updated', 'content.archived',
+      'prompt.updated', 'prompt.version_created', 'prompt.version_activated', 'prompt.archived',
+      'content.updated', 'content.archived', 'content.duplicated', 'content.slide_added', 'content.slide_removed', 'content.slides_reordered',
+      'publication.publish_now', 'publication.queue_started',
     ];
     const refresh = () => {
       void queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });

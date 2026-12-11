@@ -790,12 +790,12 @@ export class PublicationService {
     const hasUnknown = statuses.includes('unknown');
     const hasActiveDelivery = statuses.some((status) => status === 'queued' || status === 'publishing');
     const hasScheduledDelivery = statuses.includes('scheduled');
-    const hasFailure = statuses.some((status) => status === 'failed' || status === 'needs_reauth');
+    const hasFailedDelivery = statuses.includes('failed');
     const allCancelled = statuses.length > 0 && statuses.every((status) => status === 'cancelled');
     let contentStatus: 'ready' | 'publishing' | 'published' | 'failed' = 'ready';
     if (hasUnknown || hasActiveDelivery) contentStatus = 'publishing';
     else if (hasPublished) contentStatus = 'published';
-    else if (allCancelled || hasFailure && !hasScheduledDelivery) contentStatus = 'failed';
+    else if (allCancelled || hasFailedDelivery && !hasScheduledDelivery) contentStatus = 'failed';
 
     await this.database.query(
       "UPDATE content_items SET status = $2, updated_at = now() WHERE id = (SELECT content_item_id FROM distributions WHERE id = $1) AND status NOT IN ('draft', 'archived')",

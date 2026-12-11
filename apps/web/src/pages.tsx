@@ -280,7 +280,15 @@ export function ContentPage() {
           {storyJsonError && <div className="inline-error"><AlertTriangle size={15}/>{storyJsonError}</div>}
           <MutationError error={update.error}/>
           <div className="detail-actions"><button className="secondary-button" onClick={() => setSelectedId('')}>Close</button><button className="primary-button" disabled={update.isPending} onClick={save}><Save size={15}/>{update.isPending ? 'Saving…' : 'Save changes'}</button></div>
-          <div className="detail-subsection"><h3>Delivery status</h3>{list(detail.data.deliveries).length ? list(detail.data.deliveries).map((delivery) => <div className="compact-row" key={String(delivery.id)}><strong>{str(delivery.provider)}</strong><StatusBadge status={str(delivery.status)}/><span>{formatDate(delivery.published_at)}</span></div>) : <span className="muted-caption">No publication deliveries yet.</span>}</div>
+          <div className="detail-subsection"><div className="panel-header"><h3>Delivery status</h3><a className="text-link" href="/publications">Manage publications <ArrowRight size={12}/></a></div>
+            {list(detail.data.deliveries).length ? list(detail.data.deliveries).map((delivery) => <div className="compact-row delivery-history-row" key={String(delivery.id)}>
+              <div><strong>{str(delivery.provider).toUpperCase()}</strong><span>{delivery.scheduled_at ? 'Scheduled ' + formatDate(delivery.scheduled_at) : delivery.published_at ? 'Published ' + formatDate(delivery.published_at) : 'Created ' + formatDate(delivery.created_at)}</span></div>
+              <StatusBadge status={str(delivery.status)}/>
+              {delivery.external_post_id ? <span className="muted-caption">ID: {str(delivery.external_post_id)}</span> : null}
+              {delivery.permalink ? <a className="text-link" href={String(delivery.permalink)} target="_blank" rel="noreferrer"><ExternalLink size={12}/>Open post</a> : null}
+              {delivery.last_error ? <span className="error-text">{str(delivery.last_error)}</span> : null}
+            </div>) : <span className="muted-caption">No publication deliveries yet.</span>}
+          </div>
           <div className="detail-subsection"><h3>Change history</h3>{list(detail.data.history).length ? list(detail.data.history).map((entry) => <div className="timeline-item" key={String(entry.id)}><span className="timeline-dot"/><div><strong>{str(entry.change_type)}</strong><span>{formatDate(entry.created_at)}</span></div></div>) : <span className="muted-caption">No edits recorded.</span>}</div>
         </>}
       </section>

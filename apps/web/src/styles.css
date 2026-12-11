@@ -325,3 +325,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .calendar-toolbar { align-items: flex-start; flex-direction: column; }
   .pagination-bar { align-items: flex-start; flex-direction: column; }
 }
+
+
+.delivery-history-row { flex-wrap: wrap; }
+.delivery-history-row > div:first-child { display: flex; flex-direction: column; min-width: 90px; gap: 4px; }
+.delivery-history-row > div:first-child span { color: var(--muted); font-size: 10px; }
