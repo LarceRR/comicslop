@@ -27,6 +27,7 @@ const list = (value: unknown): Json[] => Array.isArray(value) ? value as Json[] 
 const str = (value: unknown, fallback = '—') => typeof value === 'string' && value.length ? value : fallback;
 const num = (value: unknown) => typeof value === 'number' ? value : Number(value ?? 0);
 const formatDate = (value: unknown) => value ? new Date(String(value)).toLocaleString() : '—';
+const localDateKey = (date: Date) => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
 const localInputDate = (date: Date) => {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
   return local.toISOString().slice(0, 16);
@@ -129,6 +130,7 @@ export function ContentPage() {
   const [search, setSearch] = useState(params.get('search') ?? '');
   const [selectedId, setSelectedId] = useState('');
   const [confirmId, setConfirmId] = useState('');
+  const [offset, setOffset] = useState(0);
   const [title, setTitle] = useState('');
   const [caption, setCaption] = useState('');
   const [storyText, setStoryText] = useState('');
@@ -138,8 +140,8 @@ export function ContentPage() {
   const [slideError, setSlideError] = useState('');
   const queryClient = useQueryClient();
   const content = useQuery({
-    queryKey: ['content', status, search],
-    queryFn: () => api<ContentResponse>('/api/v1/content?status=' + encodeURIComponent(status) + '&search=' + encodeURIComponent(search) + '&limit=50'),
+    queryKey: ['content', status, search, offset],
+    queryFn: () => api<ContentResponse>('/api/v1/content?status=' + encodeURIComponent(status) + '&search=' + encodeURIComponent(search) + '&limit=50&offset=' + offset),
   });
   const detail = useQuery({
     queryKey: ['content-detail', selectedId],
@@ -218,8 +220,8 @@ export function ContentPage() {
   };
   return <>
     <PageHeader title="Content" description="Production library, previews and content revisions"/>
-    <div className="filter-bar content-filter-bar"><div className="tabs">{statuses.map((tab) => <button className={status === tab ? 'selected' : ''} onClick={() => setStatus(tab)} key={tab}>{tab}</button>)}</div>
-      <input className="text-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search title or caption"/>
+    <div className="filter-bar content-filter-bar"><div className="tabs">{statuses.map((tab) => <button className={status === tab ? 'selected' : ''} onClick={() => { setStatus(tab); setOffset(0); }} key={tab}>{tab}</button>)}</div>
+      <input className="text-input" value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0); }} placeholder="Search title or caption"/>
       <div className="view-toggle" aria-label="Content view">
         <button className={viewMode === 'grid' ? 'selected' : ''} onClick={() => setViewMode('grid')} aria-label="Grid view" title="Grid view"><Grid2X2 size={15}/></button>
         <button className={viewMode === 'list' ? 'selected' : ''} onClick={() => setViewMode('list')} aria-label="List view" title="List view"><List size={15}/></button>
@@ -243,7 +245,14 @@ export function ContentPage() {
           </div>
         </div>
       </article>)}</div>) : <EmptyState title="No content found" description="Generated and imported materials will appear here."/>}
-    <MutationError error={archive.error || duplicate.error}/>
+    {items.length > 0 && <div className="pagination-bar">
+      <span className="muted-caption">Showing {offset + 1}–{offset + items.length} · Page {Math.floor(offset / 50) + 1}</span>
+      <div className="card-actions">
+        <button className="secondary-button" disabled={offset === 0 || content.isFetching} onClick={() => setOffset((value) => Math.max(0, value - 50))}><ArrowLeft size={14}/>Previous</button>
+        <button className="secondary-button" disabled={items.length < 50 || content.isFetching} onClick={() => setOffset((value) => value + 50)}>Next<ArrowRight size={14}/></button>
+      </div>
+    </div>}
+        <MutationError error={archive.error || duplicate.error}/>
     {confirmId && <ConfirmInline title="Archive this material?" description="It will leave the active content library. The underlying media and publication history are preserved." onCancel={() => setConfirmId('')} onConfirm={() => archive.mutate(confirmId)} busy={archive.isPending}/>}
     {selectedId && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedId(''); }}>
       <section className="detail-modal" role="dialog" aria-modal="true" aria-label="Content details">
@@ -520,42 +529,99 @@ export function PublicationsPage() {
 
 export function CalendarPage() {
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
-  const [selectedDay, setSelectedDay] = useState(() => new Date().toLocaleDateString('en-CA'));
+  const [selectedDay, setSelectedDay] = useState(() => localDateKey(new Date()));
+  const [view, setView] = useState<'month' | 'week' | 'day' | 'agenda'>('month');
   const data = useQuery({ queryKey: ['calendar-distributions'], queryFn: () => api<Distribution[]>('/api/v1/publications/distributions?limit=100') });
-  const deliveries = (data.data ?? []).flatMap((distribution) => (distribution.deliveries ?? []).map((delivery) => ({ ...delivery, contentItemId: distribution.contentItemId })));
+  const deliveries = (data.data ?? []).flatMap((distribution) => (distribution.deliveries ?? []).map((delivery) => ({
+    ...delivery,
+    contentItemId: distribution.contentItemId,
+    contentTitle: distribution.contentTitle,
+    contentCaption: distribution.contentCaption,
+    coverAssetId: distribution.coverAssetId,
+  })));
   const dated = deliveries.filter((delivery) => delivery.scheduledAt || delivery.publishedAt);
+  const selectedDate = new Date(selectedDay + 'T12:00:00');
   const monthTitle = month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
-  const offset = (new Date(month.getFullYear(), month.getMonth(), 1).getDay() + 6) % 7;
-  const dayCount = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
-  const cellCount = Math.ceil((offset + dayCount) / 7) * 7;
+  const dateForDelivery = (delivery: Delivery) => delivery.scheduledAt ?? delivery.publishedAt ?? delivery.createdAt ?? null;
   const eventsForDay = (day: string) => dated.filter((delivery) => {
-    const value = delivery.scheduledAt ?? delivery.publishedAt;
-    return value ? new Date(String(value)).toLocaleDateString('en-CA') === day : false;
-  });
+    const value = dateForDelivery(delivery);
+    return value ? localDateKey(new Date(String(value))) === day : false;
+  }).sort((a, b) => new Date(String(dateForDelivery(a))).getTime() - new Date(String(dateForDelivery(b))).getTime());
   const selectedEvents = eventsForDay(selectedDay);
+  const weekOffset = (selectedDate.getDay() + 6) % 7;
+  const weekStart = new Date(selectedDate);
+  weekStart.setDate(selectedDate.getDate() - weekOffset);
+  const weekDays = Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(weekStart);
+    day.setDate(weekStart.getDate() + index);
+    return day;
+  });
+  const calendarLabel = view === 'month'
+    ? monthTitle
+    : view === 'week'
+      ? weekDays[0]?.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ' – ' + weekDays[6]?.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+      : view === 'day'
+        ? selectedDate.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })
+        : 'All publication activity';
+  const moveRange = (delta: number) => {
+    if (view === 'month') {
+      const next = new Date(month.getFullYear(), month.getMonth() + delta, 1);
+      setMonth(next);
+      setSelectedDay(localDateKey(next));
+      return;
+    }
+    const next = new Date(selectedDate);
+    next.setDate(next.getDate() + delta * (view === 'week' ? 7 : view === 'day' ? 1 : 30));
+    setSelectedDay(localDateKey(next));
+    setMonth(new Date(next.getFullYear(), next.getMonth(), 1));
+  };
+  const dayCount = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const offset = (new Date(month.getFullYear(), month.getMonth(), 1).getDay() + 6) % 7;
+  const cellCount = Math.ceil((offset + dayCount) / 7) * 7;
+  const deliveryRow = (delivery: Delivery) => <div className="calendar-delivery-row" key={delivery.id}>
+    <div className="publication-cover">{delivery.coverAssetId ? <img src={'/api/v1/media/assets/' + String(delivery.coverAssetId)} alt="" loading="lazy"/> : <ImageIcon size={18}/>}</div>
+    <div className="publication-main"><strong>{delivery.provider.toUpperCase()} · {str(delivery.contentTitle, String(delivery.contentItemId).slice(0, 8))}</strong><span>{formatDate(dateForDelivery(delivery))}</span><span>{str(delivery.contentCaption, '')}</span></div>
+    <StatusBadge status={delivery.status}/>
+    {delivery.permalink && <a className="text-link" href={String(delivery.permalink)} target="_blank" rel="noreferrer"><ExternalLink size={12}/>Open</a>}
+  </div>;
   return <>
-    <PageHeader title="Calendar" description="Publication schedule in your local timezone" action={<div className="calendar-nav"><button className="icon-button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}><ArrowLeft size={16}/></button><strong>{monthTitle}</strong><button className="icon-button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}><ArrowRight size={16}/></button></div>}/>
+    <PageHeader title="Calendar" description="Publication schedule in your local timezone" action={<div className="calendar-nav"><button className="icon-button" onClick={() => moveRange(-1)} aria-label="Previous period"><ArrowLeft size={16}/></button><strong>{calendarLabel}</strong><button className="icon-button" onClick={() => moveRange(1)} aria-label="Next period"><ArrowRight size={16}/></button></div>}/>
+    <div className="calendar-toolbar"><div className="tabs">{(['month', 'week', 'day', 'agenda'] as const).map((mode) => <button key={mode} className={view === mode ? 'selected' : ''} onClick={() => setView(mode)}>{mode}</button>)}</div><button className="secondary-button" onClick={() => { const today = new Date(); setSelectedDay(localDateKey(today)); setMonth(new Date(today.getFullYear(), today.getMonth(), 1)); }}>{'Today'}</button></div>
     {data.isLoading ? <LoadingState rows={2}/> : data.isError ? <ErrorState error={data.error} onRetry={() => void data.refetch()}/> : <>
-      <section className="panel calendar-panel">
+      {view === 'month' && <section className="panel calendar-panel">
         <div className="calendar-grid calendar-weekdays">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => <div key={day}>{day}</div>)}</div>
         <div className="calendar-grid">{Array.from({ length: cellCount }, (_, index) => {
           const dayNumber = index - offset + 1;
           const valid = dayNumber >= 1 && dayNumber <= dayCount;
           const date = valid ? new Date(month.getFullYear(), month.getMonth(), dayNumber) : null;
-          const key = date ? date.toLocaleDateString('en-CA') : '';
+          const key = date ? localDateKey(date) : '';
           const events = date ? eventsForDay(key) : [];
           return <button key={index} className={'calendar-cell' + (key === selectedDay ? ' selected' : '') + (!valid ? ' outside' : '')} disabled={!valid} onClick={() => setSelectedDay(key)}>
             <span>{valid ? dayNumber : ''}</span>{events.slice(0, 3).map((event) => <small key={event.id} className={'calendar-event ' + statusTone(event.status)}>{event.provider}</small>)}{events.length > 3 && <small className="muted-caption">+{events.length - 3} more</small>}
           </button>;
         })}</div>
-      </section>
-      <section className="panel calendar-day-panel"><div className="panel-header"><h2>{new Date(selectedDay + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</h2><span className="muted-caption">{selectedEvents.length} deliveries</span></div>
-        {selectedEvents.length ? selectedEvents.map((delivery) => <div className="compact-row" key={delivery.id}><div className="platform-icon">{delivery.provider.slice(0, 2).toUpperCase()}</div><div><strong>{delivery.provider.toUpperCase()} · {String(delivery.contentItemId).slice(0, 8)}</strong><span>{formatDate(delivery.scheduledAt ?? delivery.publishedAt)}</span></div><StatusBadge status={delivery.status}/></div>) : <EmptyState title="No deliveries on this day" description="Scheduled and published deliveries will appear here."/>}
-      </section>
+      </section>}
+      {view === 'week' && <section className="week-calendar-grid">{weekDays.map((date) => {
+        const key = localDateKey(date);
+        const events = eventsForDay(key);
+        return <button className={'week-day-column' + (key === selectedDay ? ' selected' : '')} key={key} onClick={() => { setSelectedDay(key); setMonth(new Date(date.getFullYear(), date.getMonth(), 1)); }}>
+          <span>{date.toLocaleDateString(undefined, { weekday: 'short' })}</span><strong>{date.getDate()}</strong><small>{events.length} deliveries</small>
+          {events.map((event) => <div className={'week-event ' + statusTone(event.status)} key={event.id}><b>{event.provider.toUpperCase()}</b><span>{str(event.contentTitle, 'Untitled')}</span><small>{formatDate(dateForDelivery(event))}</small></div>)}
+        </button>;
+      })}</section>}
+      {view === 'day' && <section className="panel calendar-day-panel"><div className="panel-header"><h2>{selectedDate.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</h2><span className="muted-caption">{selectedEvents.length} deliveries</span></div>
+        {selectedEvents.length ? selectedEvents.map(deliveryRow) : <EmptyState title="No deliveries on this day" description="Scheduled and published deliveries will appear here."/>}
+      </section>}
+      {view === 'agenda' && <section className="panel agenda-panel"><div className="panel-header"><h2>All dated deliveries</h2><span className="muted-caption">{dated.length} entries</span></div>
+        {dated.length ? dated.slice().sort((a,b) => new Date(String(dateForDelivery(a))).getTime() - new Date(String(dateForDelivery(b))).getTime()).map(deliveryRow) : <EmptyState title="No scheduled or published deliveries" description="They will appear here as soon as a delivery receives a date."/>}
+      </section>}
+      {view === 'month' && <section className="panel calendar-day-panel"><div className="panel-header"><h2>{selectedDate.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</h2><span className="muted-caption">{selectedEvents.length} deliveries</span></div>
+        {selectedEvents.length ? selectedEvents.map(deliveryRow) : <EmptyState title="No deliveries on this day" description="Scheduled and published deliveries will appear here."/>}
+      </section>}
     </>}
+    {data.data && <p className="muted-caption calendar-footnote">The calendar currently shows the latest 100 publication distributions returned by the API.</p>}
   </>;
 }
-
 export function ConnectionsPage() {
   const [confirmDisconnect, setConfirmDisconnect] = useState('');
   const queryClient = useQueryClient();

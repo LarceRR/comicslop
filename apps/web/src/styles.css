@@ -294,3 +294,34 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .slide-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding-top: 6px; }
 .slide-controls .danger-button { min-height: 28px; padding: 4px 7px; font-size: 10px; }
 @media (max-width: 390px) { .slides-manager-header { align-items: flex-start; flex-direction: column; } }
+
+.pagination-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 0; }
+.calendar-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.calendar-delivery-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-top: 1px solid var(--border); }
+.calendar-delivery-row .publication-main { flex: 1; }
+.calendar-delivery-row .publication-cover { width: 42px; height: 54px; flex-basis: 42px; }
+.agenda-panel { padding-bottom: 6px; }
+.week-calendar-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 6px; }
+.week-day-column { min-width: 0; min-height: 180px; display: flex; flex-direction: column; align-items: flex-start; gap: 5px; padding: 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); text-align: left; }
+.week-day-column.selected { border-color: var(--accent); background: #211b15; }
+.week-day-column > span { color: var(--muted); font-size: 10px; }
+.week-day-column > strong { font-size: 18px; }
+.week-day-column > small { color: var(--muted); font-size: 9px; }
+.week-event { width: 100%; padding: 6px; border-radius: 4px; background: #25211b; color: #e0b482; }
+.week-event.success { background: #1c2820; color: #a4c5ab; }
+.week-event.error { background: #2a1c1e; color: #d9a1a1; }
+.week-event b, .week-event span, .week-event small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.week-event b { font-size: 9px; }
+.week-event span { margin-top: 3px; font-size: 10px; }
+.week-event small { margin-top: 3px; font-size: 8px; opacity: .8; }
+.calendar-footnote { margin-top: 10px; }
+@media (max-width: 768px) {
+  .week-calendar-grid { display: flex; flex-direction: column; }
+  .week-day-column { min-height: 0; display: grid; grid-template-columns: 35px 36px 1fr; align-items: center; }
+  .week-day-column > small { text-align: right; }
+  .week-event { grid-column: 1 / -1; }
+}
+@media (max-width: 390px) {
+  .calendar-toolbar { align-items: flex-start; flex-direction: column; }
+  .pagination-bar { align-items: flex-start; flex-direction: column; }
+}
