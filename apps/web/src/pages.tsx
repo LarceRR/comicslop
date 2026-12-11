@@ -644,7 +644,6 @@ const permissionLabels: Record<string, string> = {
 const displayPermission = (scope: string) => permissionLabels[scope] ?? scope.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 
 export function ConnectionsPage() {
-  const [confirmDisconnect, setConfirmDisconnect] = useState('');
   const [oauthMessage, setOauthMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
@@ -734,7 +733,7 @@ export function ConnectionsPage() {
               <Button type="primary" loading={connect.isPending} onClick={() => connect.mutate({ provider: key, replace: connected })}>{connected ? 'Reconnect account' : 'Connect account'}</Button>
               {key === 'instagram' && connected && <Button loading={isRefreshing} onClick={() => refreshPermissions.mutate()}>Refresh permissions</Button>}
               {connected && <Popconfirm title={'Disconnect ' + name + '?'} description="Stored credentials will be removed. Pending deliveries may need the account to be reconnected." okText="Disconnect" cancelText="Keep account" okButtonProps={{ danger: true, loading: disconnect.isPending }} onConfirm={() => disconnect.mutate(key)}>
-                <Button danger type="text" loading={disconnect.isPending && confirmDisconnect === key} onClick={() => setConfirmDisconnect(key)}>Disconnect</Button>
+                <Button danger type="text" loading={disconnect.isPending && disconnect.variables === key}}>Disconnect</Button>
               </Popconfirm>}
             </Space>
           </Space>
