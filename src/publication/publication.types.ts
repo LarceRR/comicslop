@@ -38,6 +38,28 @@ export interface PublicationResult {
   metadata: Record<string, unknown>;
 }
 
+
+export type PublicationProgressPhase =
+  | 'container_created'
+  | 'processing'
+  | 'container_ready'
+  | 'publishing'
+  | 'published';
+
+export type PublicationProgressItem = 'slide' | 'carousel' | 'single';
+
+export interface PublicationProgressEvent {
+  phase: PublicationProgressPhase;
+  item: PublicationProgressItem;
+  index: number;
+  totalMedia: number;
+  completedContainers: number;
+  totalContainers: number;
+  status?: string;
+}
+
+export type PublicationProgressCallback = (event: PublicationProgressEvent) => void;
+
 export interface PlatformCapabilities {
   imageMimeTypes: string[];
   maximumImages: number;
@@ -55,7 +77,11 @@ export interface PlatformPublicationAdapter {
   readonly provider: PublicationProvider;
   readonly capabilities: PlatformCapabilities;
   validate(request: PublicationRequest): string[];
-  publish(request: PublicationRequest, credentials?: PlatformCredentials): Promise<PublicationResult>;
+  publish(
+    request: PublicationRequest,
+    credentials?: PlatformCredentials,
+    onProgress?: PublicationProgressCallback,
+  ): Promise<PublicationResult>;
 }
 
 export type PublicationFailureKind = 'retryable' | 'permanent' | 'needs_reauth' | 'ambiguous';
