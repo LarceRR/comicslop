@@ -259,3 +259,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .publication-main { min-width: 180px; }
 .publication-main > strong { display: block; margin-bottom: 4px; }
 .publication-main > span { display: block; max-width: 560px; overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+
+
+.execution-details { min-width: 180px; }
+.execution-details summary { color: var(--accent); cursor: pointer; font-size: 11px; }
+.execution-details[open] { min-width: min(520px,70vw); }
+.execution-details > strong { display: block; margin: 8px 0 4px; color: var(--muted); font-size: 10px; }
+.execution-details .json-panel { max-height: 220px; margin: 5px 0; white-space: pre-wrap; overflow-wrap: anywhere; }

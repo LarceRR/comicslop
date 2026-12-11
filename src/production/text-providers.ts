@@ -181,7 +181,7 @@ export class ReplicateTextGenerationProvider implements TextGenerationProvider {
     const startedAt = Date.now();
     try {
       const output: unknown = await this.getClient().run(model, {
-        input: { prompt, system_prompt: systemPrompt, ...parameters },
+        input: { prompt: actualPrompt, ...parameters },
         wait: { mode: 'block', interval: 1_000, timeout: 180_000 },
       });
       await finishPromptExecution(this.database, executionId, startedAt, 'completed');
