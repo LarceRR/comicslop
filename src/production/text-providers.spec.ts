@@ -1,7 +1,7 @@
 import Replicate from 'replicate';
+import sharp from 'sharp';
 import type { ConfigService } from '@nestjs/config';
 import { ReplicateImageGenerationProvider, ReplicateTextGenerationProvider } from './text-providers';
-import type { ComicStory } from './production.types';
 
 jest.mock('replicate', () => ({ __esModule: true, default: jest.fn() }));
 
@@ -20,40 +20,41 @@ describe('Replicate generation providers', () => {
     replicateConstructor.mockImplementation(() => ({ run } as unknown as Replicate));
   });
 
-  it('uses the configured text model and parses its array output', async () => {
-    run.mockResolvedValue(['{"diagnostics":[]}']);
+  it('uses the configured text model and parses a social idea JSON object', async () => {
+    run.mockResolvedValue(['{"topic":"A difficult everyday choice","audience":"Adults","emotionalTone":"Nostalgic","hook":"A familiar object reveals an old promise.","conflict":"A family must decide what to keep.","coreMessage":"Small memories matter.","sharePotential":"Many people recognize the feeling."}']);
     const provider = new ReplicateTextGenerationProvider(config({
       REPLICATE_API_TOKEN: 'test-token',
       REPLICATE_TEXT_MODEL: 'ibm-granite/granite-3.1-8b-instruct',
     }), database() as never);
-    await expect(provider.critiqueStory({} as ComicStory)).resolves.toEqual([]);
+    const idea = await provider.generateIdea('Create a social comic');
+    expect(idea.topic).toBe('A difficult everyday choice');
     expect(replicateConstructor).toHaveBeenCalledWith({ auth: 'test-token' });
     expect(run).toHaveBeenCalledWith('ibm-granite/granite-3.1-8b-instruct', expect.objectContaining({
-      input: expect.objectContaining({ prompt: expect.stringContaining('USER:\n{}'), max_tokens: 2048 }),
+      input: expect.objectContaining({ prompt: expect.stringContaining('USER:\nCreative brief:'), max_tokens: 1800 }),
     }));
   });
 
   it('fails clearly when the Replicate token is missing', async () => {
     const provider = new ReplicateTextGenerationProvider(config({}), database() as never);
-    await expect(provider.critiqueStory({} as ComicStory)).rejects.toThrow('REPLICATE_API_TOKEN is required');
+    await expect(provider.generateIdea('Create a social comic')).rejects.toThrow('REPLICATE_API_TOKEN is required');
     expect(replicateConstructor).not.toHaveBeenCalled();
   });
 
-  it('requests exactly one Kling image at 2K and downloads the returned file', async () => {
+  it('requests one Kling image at 2K in 9:16, then downsizes to 1024×1792', async () => {
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l3sAAAAASUVORK5CYII=', 'base64');
     const pngBuffer = png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength) as ArrayBuffer;
     run.mockResolvedValue([{ blob: async () => new Blob([pngBuffer], { type: 'image/png' }) }]);
     const provider = new ReplicateImageGenerationProvider(config({
       REPLICATE_API_TOKEN: 'test-token',
       REPLICATE_IMAGE_MODEL: 'kwaivgi/kling-v4-image',
-      REPLICATE_IMAGE_RESOLUTION: '2k',
-      REPLICATE_IMAGE_ASPECT_RATIO: 'auto',
     }), database() as never);
-    const result = await provider.generateImage('A test comic panel');
+    const result = await provider.generateImage('A test two-panel comic slide');
+    const metadata = await sharp(result.bytes).metadata();
     expect(result.mimeType).toBe('image/png');
-    expect(result.bytes).toEqual(png);
+    expect(metadata.width).toBe(1024);
+    expect(metadata.height).toBe(1792);
     expect(run).toHaveBeenCalledWith('kwaivgi/kling-v4-image', expect.objectContaining({
-      input: { prompt: 'A test comic panel', result_type: 'single', num_images: 1, resolution: '2k', aspect_ratio: 'auto' },
+      input: { prompt: 'A test two-panel comic slide', result_type: 'single', num_images: 1, resolution: '2k', aspect_ratio: '9:16' },
     }));
   });
 });

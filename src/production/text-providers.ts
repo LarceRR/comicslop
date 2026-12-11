@@ -20,7 +20,6 @@ import type {
   ReviewDiagnostic,
   TextGenerationProvider,
 } from './production.types';
-import { inspectImage } from '../media/media.service';
 
 const IDEA_INSTRUCTIONS = [
   'You are a social-comic idea strategist.',

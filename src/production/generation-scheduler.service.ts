@@ -243,7 +243,7 @@ export class GenerationSchedulerService implements OnModuleInit, OnModuleDestroy
       const slots = computeScheduledSlots(settings.windowStart, settings.windowEnd, settings.dailyQuota);
       const brief = this.config.get<string>(
         'COMIC_DEFAULT_BRIEF',
-        'Create a short original comic with a clear emotional arc and a coherent visual style.',
+        'Create an original social-comic idea from a random human theme. Choose freely among everyday life, nostalgia, sadness, injustice, social conflict, kindness and hope. Build a coherent emotional story.',
       );
       for (let index = 0; index < slots.length; index += 1) {
         const slot = slots[index];
