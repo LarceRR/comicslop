@@ -10,9 +10,10 @@ import { ApiError, api } from './api';
 import { useUiStore } from './store';
 import {
   ActivityPage, AnalyticsPage, CalendarPage, ConnectionsPage,
-  ContentPage, GenerationPage, Overview, PromptsPage,
+  ContentPage, Overview, PromptsPage,
   PublicationsPage, SettingsPage,
 } from './pages';
+import { ProductionPage } from './ProductionPage';
 
 type Json = Record<string, unknown>;
 type Notification = Json & { id: string; title: string; description: string; read_at?: string | null; link?: string | null };
@@ -74,7 +75,7 @@ function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     const stream = new EventSource('/api/v1/events/stream');
     const events = [
-      'generation.created', 'generation.updated', 'generation.completed', 'generation.failed', 'generation.qa_failed',
+      'generation.created', 'generation.updated', 'generation.completed', 'generation.failed', 'generation.qa_failed', 'generation.awaiting_approval', 'generation.pipeline_settings_updated',
       'publication.published', 'publication.failed', 'publication.unknown', 'publication.needs_reauth',
       'publication.scheduled', 'publication.reconciled',
       'social.connected', 'social.disconnected', 'social.needs_reauth',
@@ -179,7 +180,7 @@ export function App() {
   return <AppShell><Routes>
     <Route path="/" element={<Overview/>}/>
     <Route path="/content" element={<ContentPage/>}/>
-    <Route path="/generation" element={<GenerationPage/>}/>
+    <Route path="/generation" element={<ProductionPage/>}/>
     <Route path="/prompts" element={<PromptsPage/>}/>
     <Route path="/publications" element={<PublicationsPage/>}/>
     <Route path="/calendar" element={<CalendarPage/>}/>
