@@ -221,7 +221,7 @@ export class SocialConnectionsService {
     if (!connection || connection.status !== 'connected') {
       throw new UnauthorizedException('The ' + provider + ' destination is not connected; reconnect it before publishing');
     }
-    let credentials = decryptJson<SocialCredentials>(
+    const credentials = decryptJson<SocialCredentials>(
       connection.encrypted_credentials, this.config.get<string>('TOKEN_ENCRYPTION_KEY'),
     );
     if (connection.token_expires_at && connection.token_expires_at.getTime() < Date.now() + 5 * 60_000) {
