@@ -101,7 +101,7 @@ export function ProductionPage() {
   const canCancel = ['queued', 'paused', 'awaiting_approval'].includes(String(run?.status));
   const hasContentStory = !!run?.story;
   const stageNames = definitions.map((stage) => stage.id);
-  const currentIndex = stageNames.indexOf(String(run?.currentStage ?? ''));
+  const currentIndex = stageNames.indexOf(String(run?.currentStage ?? '') as StageId);
   const stageName = String(run?.currentStage ?? '');
   const step = currentIndex >= 0 ? currentIndex : stageName.startsWith('editorial_review') || stageName === 'image_prompt_engineering' || awaiting ? 2 : stageName.startsWith('image_generation') || stageName === 'visual_qa' || ready ? 3 : 0;
   const scoreLabels: Record<string, string> = { hook: 'Hook', storyDevelopment: 'Развитие', plotTurn: 'Поворот', logic: 'Логика', transitions: 'Переходы', characterConsistency: 'Персонажи', ending: 'Финал', visualClarity: 'Визуальная ясность' };
@@ -127,7 +127,7 @@ export function ProductionPage() {
         <Col xs={24} xl={10}>
           <Card title="Автоматическое расписание" size="small">
             <Descriptions column={1} size="small">
-              <Descriptions.Item label="Планировщик"><Badge status={schedule.data?.enabled && !schedule.data?.paused ? 'success' : 'default'} text={schedule.data?.enabled && !schedule.data?.paused ? 'Активен' : 'Остановлен'}/></Descriptions.Item>
+              <Descriptions.Item label="Планировщик"><Badge status={Boolean(schedule.data?.enabled) && !Boolean(schedule.data?.paused) ? 'success' : 'default'} text={Boolean(schedule.data?.enabled) && !Boolean(schedule.data?.paused) ? 'Активен' : 'Остановлен'}/></Descriptions.Item>
               <Descriptions.Item label="Локальное время">{text(schedule.data?.localTime)} · {text(schedule.data?.timezone)}</Descriptions.Item>
               <Descriptions.Item label="Следующий слот">{text(schedule.data?.nextSlotLocalTime, 'Не запланирован')}</Descriptions.Item>
               <Descriptions.Item label="Лимит сегодня">{String(schedule.data?.used ?? 0)} / {String(schedule.data?.dailyQuota ?? 0)}</Descriptions.Item>
@@ -180,7 +180,7 @@ export function ProductionPage() {
               {run?.pauseReason && <Alert type="warning" message="Запуск приостановлен" description={String(run.pauseReason)} style={{ marginBottom: 12 }}/>}
               {run?.error && <Alert type="error" message={String(run.error)} style={{ marginBottom: 12 }}/>}
               {awaiting && <Alert type="success" message="Сценарий ждёт твоего подтверждения" description="Проверь идею, сюжет и промпты. Kling ещё не запускался." style={{ marginBottom: 12 }}/>}
-              <Steps current={Math.min(step, 3)} size="small" responsive items={definitions.map((stage, index) => ({ title: stage.label, status: run?.status === 'ready' ? 'finish' : index < step ? 'finish' : index === step && run?.status === 'running' ? 'process' : 'wait' }))}/>
+              <Steps current={Math.min(step, 3)} size="small" responsive items={definitions.map((stage, index) => ({ title: stage.label, status: (run?.status === 'ready' ? 'finish' : index < step ? 'finish' : index === step && run?.status === 'running' ? 'process' : 'wait') as 'finish' | 'process' | 'wait' }))}/>
               {command.error && <Alert type="error" message={String(command.error)} style={{ marginTop: 12 }}/>}
             </Card>
 

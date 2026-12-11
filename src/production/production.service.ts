@@ -24,7 +24,6 @@ import type {
   ComicIdea,
   ComicStory,
   EditorialReview,
-  GenerationPromptContext,
   ImageGenerationProvider,
   PipelineStageId,
   PipelineStageSettings,
