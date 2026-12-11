@@ -42,7 +42,7 @@ function renderProgress(percent: number, label: string): void {
   const elapsed = ((Date.now() - progressStartedAt) / 1_000).toFixed(1);
   const line = '[' + bar + '] ' + String(safePercent).padStart(3, ' ') + '%  ' + label + '  (' + elapsed + 's)';
   if (process.stdout.isTTY) {
-    process.stdout.write('\\r\\x1b[2K' + line);
+    process.stdout.write('\r\x1b[2K' + line);
   } else if (line !== lastProgressLine) {
     console.log(line);
   }
@@ -50,7 +50,7 @@ function renderProgress(percent: number, label: string): void {
 }
 
 function finishProgress(): void {
-  if (process.stdout.isTTY && lastProgressLine) process.stdout.write('\\n');
+  if (process.stdout.isTTY && lastProgressLine) process.stdout.write('\n');
 }
 
 function publicationProgressPercent(event: PublicationProgressEvent): number {
@@ -259,7 +259,8 @@ async function main(): Promise<void> {
     if (publicationSlides.length !== SLIDE_COUNT) {
       throw new Error('R2 preflight expected exactly five publication images');
     }
-    for (let slideIndex = 0; slideIndex < publicationSlides.length; slideIndex += 1) {\n      const slide = publicationSlides[slideIndex];\n      if (!slide) throw new Error('R2 publication slide is missing at index ' + String(slideIndex));
+    for (let slideIndex = 0; slideIndex < publicationSlides.length; slideIndex += 1) {
+      const slide = publicationSlides[slideIndex];\n      if (!slide) throw new Error('R2 publication slide is missing at index ' + String(slideIndex));
       if (slide.mimeType !== 'image/jpeg' || !slide.publicUrl.startsWith('https://')) {
         throw new Error('R2 preflight found a slide without JPEG format and an HTTPS URL');
       }
@@ -319,7 +320,9 @@ async function main(): Promise<void> {
       );
     }
 
-    renderProgress(100, 'Instagram carousel published');\n    finishProgress();\n    console.log('SUCCESS: Instagram test carousel published.');
+    renderProgress(100, 'Instagram carousel published');
+    finishProgress();
+    console.log('SUCCESS: Instagram test carousel published.');
     console.log('Permalink: ' + (delivery.permalink ?? 'not returned by Meta'));
     console.log('Post ID: ' + (delivery.externalPostId ?? 'not returned'));
     console.log('Distribution ID: ' + distribution.id);
