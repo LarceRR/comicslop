@@ -4,6 +4,7 @@ import type {
   comicIdeaSchema,
   comicStorySchema,
   editorialReviewSchema,
+  editorialScoresSchema,
   reviewDiagnosticsSchema,
 } from './story.schema';
 
@@ -58,4 +59,4 @@ export const DEFAULT_PIPELINE_SETTINGS: PipelineStageSettings = {
   image_generation: true,
 };
 
-export type EditorialScoreCard = import('./story.schema').z.infer<typeof import('./story.schema').editorialScoresSchema>;
+export type EditorialScoreCard = z.infer<typeof editorialScoresSchema>;

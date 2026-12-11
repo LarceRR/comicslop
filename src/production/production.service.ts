@@ -455,6 +455,7 @@ export class ProductionService {
       let draft = run.story_draft;
       let finalStory = run.story;
       let finalDiagnostics: ReviewDiagnostic[] = run.diagnostics ?? [];
+      let finalEditorialReview: EditorialReview | null = run.editorial_review ?? null;
 
       if (!this.isEnabled(enabled, 'idea_generation')) {
         await this.pauseAt(runId, 'pipeline_disabled:idea_generation');
@@ -513,7 +514,8 @@ export class ProductionService {
           diagnostics = this.combineDiagnostics(deterministic, review.diagnostics);
           finalDiagnostics = diagnostics;
           const accepted = this.quality.meetsEditorialThreshold(review.scores, diagnostics);
-          approvedReview = { ...review, story: draft, diagnostics, };
+          approvedReview = { ...review, story: draft, diagnostics };
+          finalEditorialReview = approvedReview;
           await this.database.query(
             'UPDATE generation_runs SET story_draft = $2::jsonb, editorial_review = $3::jsonb, diagnostics = $4::jsonb, updated_at = now() WHERE id = $1',
             [runId, JSON.stringify(draft), JSON.stringify(approvedReview), JSON.stringify(diagnostics)],
