@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import { Logger, PinoLogger } from 'nestjs-pino';
 import { AppModule } from './app.module';
 import { json, static as serveStatic } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -15,13 +16,13 @@ async function bootstrap(): Promise<void> {
   const webRoot = join(__dirname, '../public');
   if (existsSync(webRoot)) {
     const staticFiles = serveStatic(webRoot, { index: false, fallthrough: true });
-    app.use((request, response, next) => {
+    app.use((request: Request, response: Response, next: NextFunction) => {
       if (request.path === apiPath || request.path.startsWith(apiPath + '/') || request.path.startsWith('/health/')) return next();
       staticFiles(request, response, next);
     });
-    app.use((request, response, next) => {
+    app.use((request: Request, response: Response, next: NextFunction) => {
       if (request.method !== 'GET' || request.path === apiPath || request.path.startsWith(apiPath + '/') || request.path.startsWith('/health/')) return next();
-      response.sendFile(join(webRoot, 'index.html'), (error) => { if (error) next(error); });
+      response.sendFile(join(webRoot, 'index.html'), (error?: Error) => { if (error) next(error); });
     });
   }
   const logger = await app.resolve(PinoLogger);

@@ -361,7 +361,8 @@ export class CrmService {
     response.setHeader('X-Accel-Buffering', 'no');
     response.flushHeaders();
 
-    const requestedId = Number(request.header('last-event-id') ?? 0);
+    const lastEventHeader = request.header('last-event-id');
+    const requestedId = Number(lastEventHeader ?? 0);
     let lastId = Number.isSafeInteger(requestedId) && requestedId > 0 ? requestedId : 0;
     let closed = false;
     let sending = false;
@@ -398,7 +399,16 @@ export class CrmService {
       closed = true;
       clearInterval(timer);
     });
-    void send();
+    const start = async () => {
+      if (lastEventHeader === undefined) {
+        const latest = await this.database.query<{ id: string }>('SELECT COALESCE(MAX(id), 0)::text AS id FROM audit_events');
+        lastId = Number(latest.rows[0]?.id ?? 0);
+      }
+      await send();
+    };
+    void start().catch(() => {
+      if (!closed) response.write(': unable to initialize event stream; will retry\n\n');
+    });
   }
 
   private limit(value?: string, fallback = 50): number {
