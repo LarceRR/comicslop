@@ -12,6 +12,7 @@ import {
   VkPublicationAdapter,
 } from '../src/publication/platform-adapters';
 import { PublicationService } from '../src/publication/publication.service';
+import type { PublicationProgressEvent } from '../src/publication/publication.types';
 import { SocialConnectionsService } from '../src/social/social-connections.service';
 
 const EXPECTED_INSTAGRAM_ACCOUNT_ID = '17841435054516084';
@@ -28,6 +29,48 @@ interface InstagramAccountResponse {
     type?: string;
     code?: number;
   };
+}
+
+const progressStartedAt = Date.now();
+let lastProgressLine = '';
+
+function renderProgress(percent: number, label: string): void {
+  const safePercent = Math.max(0, Math.min(100, Math.round(percent)));
+  const width = 24;
+  const filled = Math.round((safePercent / 100) * width);
+  const bar = '█'.repeat(filled) + '░'.repeat(width - filled);
+  const elapsed = ((Date.now() - progressStartedAt) / 1_000).toFixed(1);
+  const line = '[' + bar + '] ' + String(safePercent).padStart(3, ' ') + '%  ' + label + '  (' + elapsed + 's)';
+  if (process.stdout.isTTY) {
+    process.stdout.write('\\r\\x1b[2K' + line);
+  } else if (line !== lastProgressLine) {
+    console.log(line);
+  }
+  lastProgressLine = line;
+}
+
+function finishProgress(): void {
+  if (process.stdout.isTTY && lastProgressLine) process.stdout.write('\\n');
+}
+
+function publicationProgressPercent(event: PublicationProgressEvent): number {
+  if (event.phase === 'published') return 100;
+  if (event.phase === 'publishing') return 95;
+  const total = Math.max(1, event.totalContainers);
+  return 30 + Math.round((event.completedContainers / total) * 60);
+}
+
+function publicationProgressLabel(event: PublicationProgressEvent): string {
+  const itemLabel = event.item === 'slide'
+    ? 'slide ' + String(event.index) + '/' + String(event.totalMedia)
+    : event.item === 'carousel'
+      ? 'carousel'
+      : 'single image';
+  if (event.phase === 'container_created') return 'Meta created container: ' + itemLabel;
+  if (event.phase === 'processing') return 'Meta processing ' + itemLabel + ': ' + (event.status ?? 'UNKNOWN');
+  if (event.phase === 'container_ready') return 'Meta ready: ' + itemLabel;
+  if (event.phase === 'publishing') return 'Publishing to @comicslop';
+  return 'Published to @comicslop';
 }
 
 interface DeliverySummary {
@@ -143,6 +186,7 @@ async function main(): Promise<void> {
 
     console.log('PASS Instagram Graph API token validation: ' + username);
     console.log('PASS Connected account ID: ' + credentials.externalId);
+    renderProgress(5, 'Instagram account validated');
 
     if (!process.argv.includes('--confirm-publish')) {
       console.log('Preflight only: no media uploaded and no post published.');
@@ -201,21 +245,21 @@ async function main(): Promise<void> {
       const bytes = await createTestJpeg(position);
       const asset = await media.addSlide(contentId, position, bytes.toString('base64'));
       uploadedAssetIds.push(asset.id);
-      console.log('Uploaded test slide ' + String(position + 1) + '/' + String(SLIDE_COUNT));
+      renderProgress(5 + ((position + 1) / SLIDE_COUNT) * 15, 'R2 uploaded slide ' + String(position + 1) + '/' + String(SLIDE_COUNT));
     }
 
-    console.log('Reading uploaded images and preparing R2 URLs...');
+    renderProgress(20, 'Preparing signed R2 URLs');
     let publicationSlides: Awaited<ReturnType<MediaService['getPublicationSlides']>>;
     try {
       publicationSlides = await media.getPublicationSlides(contentId);
     } catch (error) {
       throw new Error('R2 asset read or presigned URL creation failed: ' + safeErrorMessage(error));
     }
-    console.log('PASS R2: loaded ' + String(publicationSlides.length) + ' uploaded images');
+    renderProgress(20, 'Loaded ' + String(publicationSlides.length) + ' JPEGs from R2');
     if (publicationSlides.length !== SLIDE_COUNT) {
       throw new Error('R2 preflight expected exactly five publication images');
     }
-    for (const slide of publicationSlides) {
+    for (let slideIndex = 0; slideIndex < publicationSlides.length; slideIndex += 1) {\n      const slide = publicationSlides[slideIndex];\n      if (!slide) throw new Error('R2 publication slide is missing at index ' + String(slideIndex));
       if (slide.mimeType !== 'image/jpeg' || !slide.publicUrl.startsWith('https://')) {
         throw new Error('R2 preflight found a slide without JPEG format and an HTTPS URL');
       }
@@ -235,9 +279,9 @@ async function main(): Promise<void> {
       if (bytes.byteLength < 100) {
         throw new Error('R2 public media URL returned an empty image for slide ' + String(slide.position + 1));
       }
-      console.log('Verified public R2 slide ' + String(slide.position + 1) + '/' + String(SLIDE_COUNT));
+      renderProgress(20 + ((slideIndex + 1) / SLIDE_COUNT) * 10, 'R2 public URL verified ' + String(slideIndex + 1) + '/' + String(SLIDE_COUNT));
     }
-    console.log('PASS R2: all five public HTTPS JPEG URLs are readable');
+    renderProgress(30, 'All five public R2 JPEG URLs verified');
 
     const distribution = await publication.createForContent(contentId);
     distributionCreated = true;
@@ -252,8 +296,10 @@ async function main(): Promise<void> {
       throw new Error('Safety check: VK delivery unexpectedly entered ' + vkDelivery.status);
     }
 
-    console.log('Publishing one five-slide carousel to ' + username + '...');
-    await publication.processDelivery(instagramDelivery.id);
+    renderProgress(30, 'Starting Meta media processing');
+    await publication.processDelivery(instagramDelivery.id, (event) => {
+      renderProgress(publicationProgressPercent(event), publicationProgressLabel(event));
+    });
 
     const deadline = Date.now() + 240_000;
     let delivery = await publication.getDelivery(instagramDelivery.id) as DeliverySummary;
@@ -273,12 +319,13 @@ async function main(): Promise<void> {
       );
     }
 
-    console.log('SUCCESS: Instagram test carousel published.');
+    renderProgress(100, 'Instagram carousel published');\n    finishProgress();\n    console.log('SUCCESS: Instagram test carousel published.');
     console.log('Permalink: ' + (delivery.permalink ?? 'not returned by Meta'));
     console.log('Post ID: ' + (delivery.externalPostId ?? 'not returned'));
     console.log('Distribution ID: ' + distribution.id);
     console.log('The test post is public. Delete it manually from Instagram when finished.');
   } catch (error) {
+    finishProgress();
     if (contentId && !distributionCreated) {
       for (const assetId of uploadedAssetIds) {
         if (mediaService) await mediaService.removeSlide(assetId).catch(() => undefined);
