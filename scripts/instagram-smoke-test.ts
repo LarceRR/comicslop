@@ -116,6 +116,7 @@ async function main(): Promise<void> {
   let contentId: string | undefined;
   let distributionCreated = false;
   const uploadedAssetIds: string[] = [];
+  let mediaService: MediaService | undefined;
 
   try {
     const social = new SocialConnectionsService(pool, config);
@@ -161,6 +162,7 @@ async function main(): Promise<void> {
 
     const mediaStorage = new MediaStorageService(config);
     const media = new MediaService(pool, mediaStorage);
+    mediaService = media;
     const publication = new PublicationService(
       pool,
       media,
@@ -253,7 +255,7 @@ async function main(): Promise<void> {
   } catch (error) {
     if (contentId && !distributionCreated) {
       for (const assetId of uploadedAssetIds) {
-        await pool.query('DELETE FROM media_assets WHERE id = $1', [assetId]).catch(() => undefined);
+        if (mediaService) await mediaService.removeSlide(assetId).catch(() => undefined);
       }
       await pool.query('DELETE FROM content_items WHERE id = $1', [contentId]).catch(() => undefined);
     }
