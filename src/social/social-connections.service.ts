@@ -343,7 +343,7 @@ export class SocialConnectionsService {
       throw new BadRequestException('Meta returned an Instagram account without an ID');
     }
 
-    const scopes = await this.inspectInstagramTokenScopes(accessToken, version);
+    const scopes = (await this.inspectInstagramTokenScopes(accessToken, version)) ?? [];
 
     return {
       externalId: account.id,
@@ -361,7 +361,7 @@ export class SocialConnectionsService {
     };
   }
 
-  private async inspectInstagramTokenScopes(accessToken: string, version: string): Promise<string[]> {
+  private async inspectInstagramTokenScopes(accessToken: string, version: string): Promise<string[] | null> {
     // Meta's debug_token endpoint reports permissions on the token itself.
     // If introspection is unavailable for this token type, do not fabricate scopes.
     try {
@@ -372,11 +372,38 @@ export class SocialConnectionsService {
       const result = await parseMetaJson<MetaDebugTokenResponse>(await fetch(url, {
         signal: AbortSignal.timeout(15_000),
       }));
-      if (result.data?.is_valid !== true || !Array.isArray(result.data.scopes)) return [];
+      if (result.data?.is_valid !== true || !Array.isArray(result.data.scopes)) return null;
       return [...new Set(result.data.scopes.filter((scope): scope is string => typeof scope === 'string'))].sort();
     } catch {
-      return [];
+      return null;
     }
+  }
+
+  async refreshInstagramPermissions() {
+    const connection = await this.database.query<{
+      encrypted_credentials: EncryptedPayload;
+      status: string;
+    }>(
+      'SELECT encrypted_credentials, status FROM social_connections WHERE provider = $1', ['instagram'],
+    );
+    const row = connection.rows[0];
+    if (!row || row.status !== 'connected') {
+      throw new UnauthorizedException('Instagram is not connected');
+    }
+    const credentials = decryptJson<SocialCredentials>(row.encrypted_credentials, this.config.get<string>('TOKEN_ENCRYPTION_KEY'));
+    const scopes = await this.inspectInstagramTokenScopes(
+      credentials.accessToken,
+      this.config.get<string>('META_GRAPH_API_VERSION', 'v27.0'),
+    );
+    if (scopes === null) {
+      throw new ServiceUnavailableException('Meta did not return token permissions. The saved connection was left unchanged.');
+    }
+    const updated = await this.database.query(
+      'UPDATE social_connections SET granted_scopes = $1, last_validated_at = now(), updated_at = now() WHERE provider = $2',
+      [scopes, 'instagram'],
+    );
+    if (!updated.rowCount) throw new NotFoundException('Instagram connection disappeared while refreshing permissions');
+    return { scopes, refreshedAt: new Date().toISOString() };
   }
 
   private async exchangeVkCode(code: string) {
