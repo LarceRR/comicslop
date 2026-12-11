@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Inject, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Inject, Param, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { OwnerSessionGuard } from '../owner/owner-session.guard';
 import { MediaService } from './media.service';
@@ -48,6 +48,18 @@ export class MediaController {
     @Body() body: { position?: number; base64?: string },
   ) {
     return this.media.addSlide(contentId, body.position ?? -1, body.base64 ?? '');
+  }
+
+  @Patch(':contentId/slides/reorder')
+  @UseGuards(OwnerSessionGuard)
+  reorder(
+    @Param('contentId') contentId: string,
+    @Body() body: { assetIds?: unknown },
+  ) {
+    if (!Array.isArray(body.assetIds) || !body.assetIds.every((id): id is string => typeof id === 'string')) {
+      throw new BadRequestException('assetIds must be an array of UUID strings');
+    }
+    return this.media.reorderSlides(contentId, body.assetIds);
   }
 
   @Delete('slides/:assetId')

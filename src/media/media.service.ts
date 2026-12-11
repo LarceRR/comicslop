@@ -146,6 +146,10 @@ export class MediaService {
       const asset = inserted.rows[0];
       if (!asset) throw new Error('Unable to register uploaded media');
       await client.query('DELETE FROM media_storage_intents WHERE id = $1', [intentId]);
+      await client.query(
+        'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
+        ['content.slide_added', 'content', contentId, JSON.stringify({ assetId: asset.id, position: asset.position })],
+      );
       await client.query('COMMIT');
       return {
         id: asset.id,
@@ -238,6 +242,56 @@ export class MediaService {
     }
   }
 
+  async reorderSlides(contentId: string, assetIds: string[]): Promise<{ slides: Awaited<ReturnType<MediaService['listSlides']>> }> {
+    if (!Array.isArray(assetIds) || assetIds.length > 50 || assetIds.some((id) =>
+      typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id),
+    )) {
+      throw new BadRequestException('assetIds must be an array of up to 50 valid UUIDs');
+    }
+    if (new Set(assetIds).size !== assetIds.length) {
+      throw new BadRequestException('assetIds must not contain duplicates');
+    }
+
+    const client = await this.database.connect();
+    try {
+      await client.query('BEGIN');
+      const content = await client.query('SELECT id FROM content_items WHERE id = $1 FOR UPDATE', [contentId]);
+      if (!content.rows[0]) throw new NotFoundException('Content item was not found');
+
+      const assets = await client.query<{ id: string }>(
+        "SELECT id FROM media_assets WHERE content_item_id = $1 AND status = 'ready' ORDER BY position ASC FOR UPDATE",
+        [contentId],
+      );
+      const currentIds = assets.rows.map((asset) => asset.id);
+      if (currentIds.length !== assetIds.length || currentIds.some((id) => !assetIds.includes(id))) {
+        throw new BadRequestException('assetIds must contain every ready slide for this content exactly once');
+      }
+
+      await client.query(
+        'UPDATE media_assets SET position = position + 50 WHERE content_item_id = $1 AND status = \'ready\'',
+        [contentId],
+      );
+      for (let position = 0; position < assetIds.length; position += 1) {
+        await client.query(
+          "UPDATE media_assets SET position = $2 WHERE id = $1 AND content_item_id = $3 AND status = 'ready'",
+          [assetIds[position], position, contentId],
+        );
+      }
+      await client.query(
+        'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
+        ['content.slides_reordered', 'content', contentId, JSON.stringify({ assetIds })],
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    return { slides: await this.listSlides(contentId) };
+  }
+
   async listSlides(contentId: string) {
     const result = await this.database.query<MediaAssetRecord>(
       'SELECT id, content_item_id, position, mime_type, width, height, byte_size, checksum_sha256, storage_driver, storage_key, status FROM media_assets WHERE content_item_id = $1 ORDER BY position ASC',
@@ -265,6 +319,10 @@ export class MediaService {
     if (!asset) throw new NotFoundException('Media asset was not found');
     await this.storage.remove(asset.storage_key, asset.storage_driver);
     await this.database.query("DELETE FROM media_assets WHERE id = $1 AND status = 'deleting'", [assetId]);
+    await this.database.query(
+      'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
+      ['content.slide_removed', 'content', asset.content_item_id, JSON.stringify({ assetId, position: asset.position })],
+    );
   }
 
 

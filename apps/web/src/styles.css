@@ -286,3 +286,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 
 
 .schedule-status-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+.slides-manager-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 14px 0 10px; }
+.slides-manager-header h3 { margin: 0 0 4px; font-size: 13px; }
+.slides-manager-header span { color: var(--muted); font-size: 10px; }
+.upload-slide-button { position: relative; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.slide-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding-top: 6px; }
+.slide-controls .danger-button { min-height: 28px; padding: 4px 7px; font-size: 10px; }
+@media (max-width: 390px) { .slides-manager-header { align-items: flex-start; flex-direction: column; } }

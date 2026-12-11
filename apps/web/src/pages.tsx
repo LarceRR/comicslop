@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle, Archive, ArrowDownToLine, ArrowLeft, ArrowRight, Check, ChevronDown,
   Clock3, Copy, ExternalLink, Eye, FileClock, Image as ImageIcon, LoaderCircle,
-  Grid2X2, List, Pencil, Play, Plus, RefreshCw, RotateCcw, Save, Send, Trash2, X,
+  ArrowDown, ArrowUp, Grid2X2, List, Pencil, Play, Plus, RefreshCw, RotateCcw, Save, Send, Trash2, Upload, X,
 } from 'lucide-react';
 import { ApiError, api } from './api';
 
@@ -134,6 +134,8 @@ export function ContentPage() {
   const [storyText, setStoryText] = useState('');
   const [storyJsonError, setStoryJsonError] = useState('');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [confirmSlideId, setConfirmSlideId] = useState('');
+  const [slideError, setSlideError] = useState('');
   const queryClient = useQueryClient();
   const content = useQuery({
     queryKey: ['content', status, search],
@@ -170,6 +172,42 @@ export function ContentPage() {
   const duplicate = useMutation({
     mutationFn: (id: string) => api<Json>('/api/v1/content/' + id + '/duplicate', { method: 'POST' }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['content'] }),
+  });
+  const refreshContentDetail = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['content-detail', selectedId] }),
+      queryClient.invalidateQueries({ queryKey: ['content'] }),
+    ]);
+  };
+  const uploadSlide = useMutation({
+    mutationFn: async (file: File) => {
+      if (!['image/jpeg', 'image/png'].includes(file.type)) throw new Error('Only JPEG and PNG images are supported.');
+      if (file.size > 15 * 1024 * 1024) throw new Error('The image must be smaller than 15 MB.');
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('The image could not be read.'));
+        reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('The image could not be encoded.'));
+        reader.readAsDataURL(file);
+      });
+      const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+      const positions = list(detail.data?.slides).map((slide) => num(slide.position));
+      const position = positions.length ? Math.max(...positions) + 1 : 0;
+      if (position > 49) throw new Error('A comic can contain no more than 50 slides.');
+      return api<Json>('/api/v1/media/' + selectedId + '/slides', {
+        method: 'POST',
+        body: JSON.stringify({ position, base64 }),
+      });
+    },
+    onSuccess: async () => { setSlideError(''); await refreshContentDetail(); },
+    onError: (error) => setSlideError(error instanceof Error ? error.message : 'Slide upload failed'),
+  });
+  const removeSlide = useMutation({
+    mutationFn: (assetId: string) => api<Json>('/api/v1/media/slides/' + assetId, { method: 'DELETE' }),
+    onSuccess: async () => { setConfirmSlideId(''); await refreshContentDetail(); },
+  });
+  const reorderSlides = useMutation({
+    mutationFn: (assetIds: string[]) => api<Json>('/api/v1/media/' + selectedId + '/slides/reorder', { method: 'PATCH', body: JSON.stringify({ assetIds }) }),
+    onSuccess: async () => await refreshContentDetail(),
   });
   const items = content.data?.items ?? [];
   const statuses = ['all', 'draft', 'ready', 'publishing', 'published', 'failed', 'archived'];
@@ -211,9 +249,20 @@ export function ContentPage() {
       <section className="detail-modal" role="dialog" aria-modal="true" aria-label="Content details">
         <div className="detail-modal-header"><div><span className="eyebrow">CONTENT ITEM</span><h2>{str(detail.data?.title, 'Content details')}</h2></div><button className="icon-button" onClick={() => setSelectedId('')} aria-label="Close details"><X size={18}/></button></div>
         {detail.isLoading ? <LoadingState rows={2}/> : detail.isError ? <ErrorState error={detail.error} onRetry={() => void detail.refetch()}/> : detail.data && <>
-          <div className="slide-strip">{list(detail.data.slides).map((slide) => <figure key={String(slide.id)}>
+          <div className="slides-manager-header"><div><h3>Comic slides</h3><span>{list(detail.data.slides).length} / 50 slides · JPEG or PNG · max 15 MB each</span></div>
+            <label className="secondary-button upload-slide-button"><Upload size={14}/>{uploadSlide.isPending ? 'Uploading…' : 'Add slide'}<input type="file" accept="image/jpeg,image/png" hidden disabled={uploadSlide.isPending || list(detail.data.slides).length >= 50} onChange={(event) => { const file = event.target.files?.[0]; if (file) uploadSlide.mutate(file); event.currentTarget.value = ''; }}/></label>
+          </div>
+          {slideError && <div className="inline-error"><AlertTriangle size={15}/>{slideError}</div>}
+          <MutationError error={removeSlide.error || reorderSlides.error}/>
+          <div className="slide-strip">{list(detail.data.slides).map((slide, index, slides) => <figure key={String(slide.id)}>
             <img src={'/api/v1/media/assets/' + String(slide.id)} alt={'Slide ' + String(num(slide.position) + 1)} loading="lazy"/>
-            <figcaption>Slide {String(num(slide.position) + 1)} · {str(slide.mime_type)}</figcaption>
+            <figcaption>Slide {String(index + 1)} · {str(slide.mime_type)}</figcaption>
+            <div className="slide-controls">
+              <button className="icon-button" title="Move up" aria-label="Move up" disabled={index === 0 || reorderSlides.isPending} onClick={() => reorderSlides.mutate(slides.map((entry) => String(entry.id)).map((id, i, ids) => { if (i === index - 1) return ids[index]; if (i === index) return ids[index - 1]; return id; }))}><ArrowUp size={14}/></button>
+              <button className="icon-button" title="Move down" aria-label="Move down" disabled={index === slides.length - 1 || reorderSlides.isPending} onClick={() => reorderSlides.mutate(slides.map((entry) => String(entry.id)).map((id, i, ids) => { if (i === index + 1) return ids[index]; if (i === index) return ids[index + 1]; return id; }))}><ArrowDown size={14}/></button>
+              <button className="danger-button" onClick={() => setConfirmSlideId(String(slide.id))}><Trash2 size={13}/>Remove</button>
+            </div>
+            {confirmSlideId === String(slide.id) && <ConfirmInline title="Remove this slide?" description="The image will be removed from R2 and from future publication payloads. Existing published posts are not changed." onCancel={() => setConfirmSlideId('')} onConfirm={() => removeSlide.mutate(String(slide.id))} busy={removeSlide.isPending} confirmLabel="Remove slide"/>}
           </figure>)}</div>
           <div className="editor-grid"><label>Title<input className="text-input" value={title} onChange={(e) => setTitle(e.target.value)}/></label>
             <label>Caption<textarea className="text-input" value={caption} onChange={(e) => setCaption(e.target.value)}/></label>
@@ -611,8 +660,9 @@ export function SettingsPage() {
     },
   });
   const update = (patch: Partial<ScheduleSettings>) => setForm((current) => current ? { ...current, ...patch } : current);
-  if (schedule.isLoading || !form) return <LoadingState rows={2}/>;
+  if (schedule.isLoading) return <LoadingState rows={2}/>;
   if (schedule.isError) return <ErrorState error={schedule.error} onRetry={() => void schedule.refetch()}/>;
+  if (!form) return <EmptyState title="Schedule settings unavailable" description="The backend returned no generation schedule configuration." action={<button className="secondary-button" onClick={() => void schedule.refetch()}>Reload settings</button>}/>;
   const days = [{ id: 1, label: 'Mon' }, { id: 2, label: 'Tue' }, { id: 3, label: 'Wed' }, { id: 4, label: 'Thu' }, { id: 5, label: 'Fri' }, { id: 6, label: 'Sat' }, { id: 7, label: 'Sun' }];
   return <>
     <PageHeader title="Settings" description="Generation operating window and system configuration"/>
