@@ -40,7 +40,7 @@ describe('Replicate generation providers', () => {
     expect(replicateConstructor).not.toHaveBeenCalled();
   });
 
-  it('requests one Kling image at 2K in 9:16, then downsizes to 1024×1792', async () => {
+  it('requests one Kling image at 2K in 9:16, then downsizes to 1008×1792', async () => {
     const png = await sharp({ create: { width: 16, height: 9, channels: 3, background: { r: 245, g: 220, b: 180 } } }).png().toBuffer();
     const pngBuffer = png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength) as ArrayBuffer;
     run.mockResolvedValue([{ blob: async () => new Blob([pngBuffer], { type: 'image/png' }) }]);

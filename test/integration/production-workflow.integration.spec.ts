@@ -34,7 +34,7 @@ describe('single-owner comic workflow integration', () => {
     if (directory) await rm(directory, { recursive: true, force: true });
   });
 
-  it('generates four comics and cross-posts eight destination deliveries without external credentials', async () => {
+  it('holds reviewed stories for approval, generates slides only after approval, then explicitly queues publication', async () => {
     if (!pool) throw new Error('Database pool was not initialized');
     const requestPrefix = 'integration-e2e-' + randomUUID();
     const config = new ConfigService({
@@ -53,7 +53,7 @@ describe('single-owner comic workflow integration', () => {
     );
     const production = new ProductionService(
       pool, new DeterministicTextGenerationProvider(), new DeterministicImageGenerationProvider(),
-      media, publication, new StoryQualityService(), config,
+      media, new StoryQualityService(), config,
     );
     try {
       const runIds: string[] = [];
@@ -70,6 +70,21 @@ describe('single-owner comic workflow integration', () => {
       expect(quotaUsage).toEqual([1, 2, 3, 4]);
       for (const runId of runIds) await production.processRun(runId);
 
+      const awaitingRuns = await Promise.all(runIds.map((runId) => production.getRun(runId)));
+      expect(awaitingRuns.every((run) => run.status === 'awaiting_approval')).toBe(true);
+      expect(awaitingRuns.every((run) => run.idea && run.storyDraft && run.editorialReview && run.imagePrompts.length === 3)).toBe(true);
+      expect(awaitingRuns.every((run) => (run.story as { slides: unknown[] }).slides.length === 3)).toBe(true);
+      const beforeApproval = await pool.query<{ count: string }>(
+        'SELECT count(*)::text AS count FROM content_items WHERE generation_run_id = ANY($1::uuid[])',
+        [runIds],
+      );
+      expect(Number(beforeApproval.rows[0]?.count ?? 0)).toBe(0);
+
+      for (const runId of runIds) {
+        await production.approveRun(runId);
+        await production.processRun(runId);
+      }
+
       const runs = await Promise.all(runIds.map((runId) => production.getRun(runId)));
       expect(runs.every((run) => run.status === 'ready' && run.diagnostics.length === 0)).toBe(true);
       const content = await pool.query<{ id: string; status: string; generation_run_id: string }>(
@@ -79,6 +94,8 @@ describe('single-owner comic workflow integration', () => {
       expect(content.rows).toHaveLength(4);
       expect(content.rows.every((item) => item.status === 'ready')).toBe(true);
       const contentIds = content.rows.map((item) => item.id);
+      const autoDistributions = (await publication.listDistributions(50)).filter((item) => contentIds.includes(item.contentItemId));
+      expect(autoDistributions).toHaveLength(0);
       const assets = await pool.query<{ content_item_id: string; position: number; mime_type: string }>(
         'SELECT content_item_id, position, mime_type FROM media_assets WHERE content_item_id = ANY($1::uuid[]) ORDER BY content_item_id, position',
         [contentIds],
@@ -90,6 +107,7 @@ describe('single-owner comic workflow integration', () => {
       }
 
       const contentSet = new Set(contentIds);
+      for (const contentId of contentIds) await publication.createForContent(contentId);
       const distributions = (await publication.listDistributions(50)).filter((item) => contentSet.has(item.contentItemId));
       expect(distributions).toHaveLength(4);
       const deliveries = distributions.flatMap((item) => item.deliveries);
