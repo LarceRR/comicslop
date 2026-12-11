@@ -53,7 +53,7 @@ const environmentSchema = z.object({
   META_APP_SECRET: z.string().optional(),
   META_LOGIN_CONFIG_ID: z.preprocess(
     (value) => value === '' ? undefined : value,
-    z.string().regex(/^\\d+$/).optional(),
+    z.string().regex(/^\d+$/).optional(),
   ),
   INSTAGRAM_REDIRECT_URI: optionalUrl,
   META_GRAPH_API_VERSION: z.string().default('v27.0'),
