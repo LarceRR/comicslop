@@ -788,7 +788,7 @@ export class PublicationService {
 
     const hasPublished = statuses.includes('published');
     const hasUnknown = statuses.includes('unknown');
-    const hasActiveDelivery = statuses.some((status) => status === 'queued' || status === 'publishing');
+    const hasActiveDelivery = statuses.some((status) => ['ready', 'queued', 'scheduled', 'publishing'].includes(status));
     const hasScheduledDelivery = statuses.includes('scheduled');
     const hasFailedDelivery = statuses.includes('failed');
     const allCancelled = statuses.length > 0 && statuses.every((status) => status === 'cancelled');
