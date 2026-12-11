@@ -233,7 +233,18 @@ export class ProductionService {
     );
     const run = result.rows[0];
     if (!run) throw new NotFoundException('Generation run was not found');
-    return this.serializeRun(run);
+    const stages = await this.database.query(
+      'SELECT id, stage, attempt, status, provider, model, input_metadata, output_metadata, error_message, started_at, finished_at FROM generation_stage_runs WHERE generation_run_id = $1 ORDER BY started_at ASC, id ASC',
+      [runId],
+    );
+    return {
+      ...this.serializeRun(run),
+      stages: stages.rows.map((stage) => ({
+        ...stage,
+        started_at: stage.started_at instanceof Date ? stage.started_at.toISOString() : stage.started_at,
+        finished_at: stage.finished_at instanceof Date ? stage.finished_at.toISOString() : stage.finished_at,
+      })),
+    };
   }
 
   async retryRun(runId: string) {
@@ -257,6 +268,10 @@ export class ProductionService {
         "INSERT INTO job_outbox (event_type, aggregate_id, payload) VALUES ('generation.run', $1, $2::jsonb)",
         [runId, JSON.stringify({ runId } satisfies OutboxPayload)],
       );
+      await client.query(
+        'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
+        ['generation.updated', 'generation_run', runId, JSON.stringify({ status: 'queued', action: 'retry' })],
+      );
       await client.query('COMMIT');
       return { queued: true, runId };
     } catch (error) {
@@ -272,7 +287,13 @@ export class ProductionService {
       "UPDATE generation_runs SET status = 'cancelled', quota_consumed = false, updated_at = now(), completed_at = now() WHERE id = $1 AND status = 'queued' AND started_at IS NULL",
       [runId],
     );
-    if (result.rowCount) return { cancelled: true, quotaReleased: true };
+    if (result.rowCount) {
+      await this.database.query(
+        'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
+        ['generation.updated', 'generation_run', runId, JSON.stringify({ status: 'cancelled' })],
+      );
+      return { cancelled: true, quotaReleased: true };
+    }
     const exists = await this.database.query<{ status: string }>(
       'SELECT status FROM generation_runs WHERE id = $1',
       [runId],
@@ -482,11 +503,19 @@ export class ProductionService {
         "UPDATE generation_stage_runs SET status = 'completed', output_metadata = $2::jsonb, finished_at = now() WHERE id = $1",
         [stageId, JSON.stringify(this.stageOutput(output))],
       );
+      await this.database.query(
+        'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
+        ['generation.updated', 'generation_run', runId, JSON.stringify({ stage, status: 'completed', output: this.stageOutput(output) })],
+      );
       return output;
     } catch (error) {
       await this.database.query(
         "UPDATE generation_stage_runs SET status = 'failed', error_message = $2, finished_at = now() WHERE id = $1",
         [stageId, safeErrorMessage(error)],
+      );
+      await this.database.query(
+        'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
+        ['generation.updated', 'generation_run', runId, JSON.stringify({ stage, status: 'failed', error: safeErrorMessage(error) })],
       );
       throw error;
     }

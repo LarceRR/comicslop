@@ -253,8 +253,15 @@ export function GenerationPage() {
         {detail.isLoading ? <LoadingState rows={2}/> : detail.isError ? <ErrorState error={detail.error} onRetry={() => void detail.refetch()}/> : <>
           <div className="run-status-block"><StatusBadge status={str(detail.data?.status)}/><strong>{str(detail.data?.currentStage ?? detail.data?.current_stage)}</strong><span>Started {formatDate(detail.data?.startedAt ?? detail.data?.started_at)}</span></div>
           <h3>Input brief</h3><p className="preformatted">{str(detail.data?.brief)}</p>
-          <h3>Diagnostics</h3><pre className="json-panel">{JSON.stringify(detail.data?.diagnostics ?? [], null, 2)}</pre>
-          {detail.data?.errorMessage || detail.data?.error_message ? <div className="inline-error"><AlertTriangle size={15}/>{str(detail.data.errorMessage ?? detail.data.error_message)}</div> : null}
+          <h3>Stage timeline</h3>
+          {list(detail.data?.stages).length ? <div className="stage-timeline">{list(detail.data?.stages).map((stage) => <div className="stage-row" key={String(stage.id)}>
+            <div><strong>{str(stage.stage)}</strong><span>Attempt {num(stage.attempt)} · {str(stage.provider, 'internal')} · {formatDate(stage.started_at)}</span></div>
+            <StatusBadge status={str(stage.status)}/>
+            {stage.error_message ? <p className="error-text">{str(stage.error_message)}</p> : null}
+            {Object.keys((stage.output_metadata as Json | undefined) ?? {}).length > 0 ? <pre>{JSON.stringify(stage.output_metadata, null, 2)}</pre> : null}
+          </div>)}</div> : <span className="muted-caption">No stages have been recorded yet.</span>}
+          <h3>Quality diagnostics</h3><pre className="json-panel">{JSON.stringify(detail.data?.diagnostics ?? [], null, 2)}</pre>
+          {detail.data?.error ? <div className="inline-error"><AlertTriangle size={15}/>{str(detail.data.error)}</div> : null}
         </>}
       </section>
     </div>}
