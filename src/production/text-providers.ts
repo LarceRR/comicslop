@@ -53,7 +53,7 @@ function renderTemplate(template: string, variables: Record<string, unknown>): s
 
 async function activePrompt(database: Pool, category: string): Promise<ActivePromptRow | null> {
   const result = await database.query<ActivePromptRow>(
-    "SELECT p.id AS prompt_id, v.id AS version_id, v.prompt_text, v.model FROM prompt_templates p JOIN prompt_versions v ON v.id = p.active_version_id WHERE p.category = $1 AND p.status = 'active' ORDER BY p.updated_at DESC, v.version DESC LIMIT 1",
+    "SELECT p.id AS prompt_id, v.id AS version_id, v.prompt_text, COALESCE(v.model, p.model) AS model FROM prompt_templates p JOIN prompt_versions v ON v.id = p.active_version_id WHERE p.category = $1 AND p.status = 'active' ORDER BY p.updated_at DESC, v.version DESC LIMIT 1",
     [category],
   );
   return result.rows[0] ?? null;

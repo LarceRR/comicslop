@@ -188,6 +188,7 @@ export class CrmService {
     const client = await this.database.connect();
     try {
       await client.query('BEGIN');
+      await client.query("UPDATE prompt_templates SET status = 'draft', updated_at = now() WHERE category = $1 AND status = 'active'", [category]);
       const template = await client.query(
         'INSERT INTO prompt_templates (name, description, category, model) VALUES ($1,$2,$3,$4) RETURNING *',
         [name, typeof body.description === 'string' ? body.description : '', category, typeof body.model === 'string' ? body.model : null],
@@ -219,14 +220,45 @@ export class CrmService {
   }
 
   async promptPatch(id: string, body: Record<string, unknown>) {
-    const fields = ['name', 'description', 'category', 'model', 'status'].filter((key) => key in body);
-    if (!fields.length) throw new BadRequestException('No editable prompt fields were supplied');
-    const params: unknown[] = [id];
-    const assignments = fields.map((key, index) => { params.push(body[key]); return `${key} = $${index + 2}`; });
-    const result = await this.database.query(`UPDATE prompt_templates SET ${assignments.join(', ')}, updated_at = now() WHERE id = $1 RETURNING *`, params);
-    if (!result.rows[0]) throw new NotFoundException('Prompt was not found');
-    await this.audit('prompt.updated', 'prompt', id, { fields });
-    return result.rows[0];
+    const client = await this.database.connect();
+    try {
+      await client.query('BEGIN');
+      const current = await client.query<{ category: string; status: string }>(
+        'SELECT category, status FROM prompt_templates WHERE id = $1 FOR UPDATE',
+        [id],
+      );
+      if (!current.rows[0]) throw new NotFoundException('Prompt was not found');
+      const fields = ['name', 'description', 'category', 'model', 'status'].filter((key) => key in body);
+      if (!fields.length) throw new BadRequestException('No editable prompt fields were supplied');
+      const nextCategory = typeof body.category === 'string' ? body.category : current.rows[0].category;
+      const nextStatus = typeof body.status === 'string' ? body.status : current.rows[0].status;
+      if (nextStatus === 'active') {
+        await client.query(
+          "UPDATE prompt_templates SET status = 'draft', updated_at = now() WHERE category = $1 AND id <> $2 AND status = 'active'",
+          [nextCategory, id],
+        );
+      }
+      const params: unknown[] = [id];
+      const assignments = fields.map((key, index) => {
+        params.push(body[key]);
+        return `${key} = $${index + 2}`;
+      });
+      const result = await client.query(
+        `UPDATE prompt_templates SET ${assignments.join(', ')}, updated_at = now() WHERE id = $1 RETURNING *`,
+        params,
+      );
+      await client.query(
+        'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
+        ['prompt.updated', 'prompt', id, JSON.stringify({ fields })],
+      );
+      await client.query('COMMIT');
+      return result.rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async promptDelete(id: string) {
@@ -288,13 +320,39 @@ export class CrmService {
 
   async promptActivate(id: string, versionId?: string) {
     if (!versionId) throw new BadRequestException('versionId is required');
-    const result = await this.database.query(
-      "UPDATE prompt_templates p SET active_version_id = v.id, status = 'active', updated_at = now() FROM prompt_versions v WHERE p.id = $1 AND v.id = $2 AND v.prompt_id = p.id RETURNING p.*",
-      [id, versionId],
-    );
-    if (!result.rows[0]) throw new NotFoundException('Prompt or prompt version was not found');
-    await this.audit('prompt.version_activated', 'prompt', id, { versionId });
-    return result.rows[0];
+    const client = await this.database.connect();
+    try {
+      await client.query('BEGIN');
+      const prompt = await client.query<{ category: string }>(
+        'SELECT category FROM prompt_templates WHERE id = $1 FOR UPDATE',
+        [id],
+      );
+      if (!prompt.rows[0]) throw new NotFoundException('Prompt was not found');
+      const version = await client.query<{ id: string }>(
+        'SELECT id FROM prompt_versions WHERE id = $1 AND prompt_id = $2',
+        [versionId, id],
+      );
+      if (!version.rows[0]) throw new NotFoundException('Prompt version was not found');
+      await client.query(
+        "UPDATE prompt_templates SET status = 'draft', updated_at = now() WHERE category = $1 AND id <> $2 AND status = 'active'",
+        [prompt.rows[0].category, id],
+      );
+      const result = await client.query(
+        "UPDATE prompt_templates SET active_version_id = $2, status = 'active', updated_at = now() WHERE id = $1 RETURNING *",
+        [id, versionId],
+      );
+      await client.query(
+        'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
+        ['prompt.version_activated', 'prompt', id, JSON.stringify({ versionId })],
+      );
+      await client.query('COMMIT');
+      return result.rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async promptExecutions(id: string) {

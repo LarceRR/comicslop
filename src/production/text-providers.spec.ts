@@ -7,6 +7,7 @@ jest.mock('replicate', () => ({ __esModule: true, default: jest.fn() }));
 
 const replicateConstructor = Replicate as unknown as jest.MockedClass<typeof Replicate>;
 const run = jest.fn();
+const database = () => ({ query: jest.fn().mockResolvedValue({ rows: [] }) });
 
 function config(values: Record<string, string>): ConfigService {
   return { get: (key: string, fallback?: string) => values[key] ?? fallback } as unknown as ConfigService;
