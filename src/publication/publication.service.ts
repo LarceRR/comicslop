@@ -139,8 +139,15 @@ export class PublicationService {
       const distribution = insertedDistribution.rows[0];
       if (!distribution) throw new Error('Unable to create distribution');
 
-      const connections = this.mode === 'live' ? await this.getConnectedProviders(client) : new Set(PROVIDERS);
-      for (const provider of PROVIDERS) {
+      const preferences = await client.query<{ default_providers: string[] }>(
+        'SELECT default_providers FROM owner_preferences WHERE singleton_id = 1',
+      );
+      const selectedProviders = (preferences.rows[0]?.default_providers ?? [...PROVIDERS])
+        .filter((provider): provider is SocialProvider => PROVIDERS.includes(provider as SocialProvider));
+      const destinationProviders = selectedProviders.length ? selectedProviders : [...PROVIDERS];
+      const connections = this.mode === 'live' ? await this.getConnectedProviders(client) : new Set(destinationProviders);
+      const connectedDestinationCount = destinationProviders.filter((provider) => connections.has(provider)).length;
+      for (const provider of destinationProviders) {
         const isConnected = connections.has(provider);
         const status: DeliveryStatus = isConnected ? 'queued' : 'needs_reauth';
         const idempotencyKey = 'comicslop:' + distribution.id + ':' + provider;
@@ -165,7 +172,7 @@ export class PublicationService {
       }
       await client.query(
         "UPDATE distributions SET status = CASE WHEN $2::integer > 0 THEN 'queued' ELSE 'awaiting_destinations' END, updated_at = now() WHERE id = $1",
-        [distribution.id, connections.size],
+        [distribution.id, connectedDestinationCount],
       );
       await client.query('COMMIT');
       return this.getDistribution(distribution.id);

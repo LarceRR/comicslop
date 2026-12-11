@@ -332,3 +332,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .delivery-history-row > div:first-child span { color: var(--muted); font-size: 10px; }
 
 .inline-success { padding: 10px 12px; margin: 8px 0; border: 1px solid #375944; border-radius: 6px; background: #15231b; color: #a9d2b0; font-size: 12px; }
+
+.provider-setting { display: flex; flex-direction: row !important; align-items: flex-start; gap: 11px !important; padding: 12px; border: 1px solid var(--border); border-radius: 6px; background: #101317; cursor: pointer; }
+.provider-setting input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); }
+.provider-setting span, .provider-setting strong, .provider-setting small { display: block; }
+.provider-setting strong { color: var(--text); font-size: 12px; }
+.provider-setting small { margin-top: 4px; color: var(--muted); font-size: 10px; }

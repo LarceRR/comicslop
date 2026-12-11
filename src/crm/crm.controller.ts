@@ -22,6 +22,14 @@ import { CrmService } from './crm.service';
 export class CrmController {
   constructor(@Inject(CrmService) private readonly crm: CrmService) {}
 
+  @Get('settings/preferences')
+  publicationPreferences() { return this.crm.publicationPreferences(); }
+
+  @Patch('settings/preferences')
+  updatePublicationPreferences(@Body() body: Record<string, unknown>) {
+    return this.crm.updatePublicationPreferences(body);
+  }
+
   @Get('dashboard/summary')
   dashboardSummary() { return this.crm.dashboardSummary(); }
 

@@ -15,6 +15,39 @@ export class CrmService {
     @Inject(MediaService) private readonly media: MediaService,
   ) {}
 
+  async publicationPreferences() {
+    const result = await this.database.query<{ default_providers: string[]; updated_at: Date | string }>(
+      'SELECT default_providers, updated_at FROM owner_preferences WHERE singleton_id = 1',
+    );
+    const row = result.rows[0];
+    return {
+      defaultProviders: row?.default_providers ?? ['instagram', 'vk'],
+      updatedAt: row?.updated_at instanceof Date ? row.updated_at.toISOString() : row?.updated_at ?? null,
+    };
+  }
+
+  async updatePublicationPreferences(body: Record<string, unknown>) {
+    const allowed = ['instagram', 'vk'];
+    const values = body.defaultProviders;
+    if (!Array.isArray(values) || values.length === 0 || values.some((value) => typeof value !== 'string' || !allowed.includes(value))) {
+      throw new BadRequestException('defaultProviders must contain at least one supported provider: instagram, vk');
+    }
+    const providers = values as string[];
+    if (new Set(providers).size !== providers.length) {
+      throw new BadRequestException('defaultProviders must not contain duplicates');
+    }
+    const result = await this.database.query<{ default_providers: string[]; updated_at: Date | string }>(
+      'INSERT INTO owner_preferences (singleton_id, default_providers) VALUES (1, $1::text[]) ON CONFLICT (singleton_id) DO UPDATE SET default_providers = EXCLUDED.default_providers, updated_at = now() RETURNING default_providers, updated_at',
+      [providers],
+    );
+    const row = result.rows[0];
+    await this.audit('settings.publication_updated', 'owner_preferences', '1', { defaultProviders: row.default_providers });
+    return {
+      defaultProviders: row.default_providers,
+      updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : row.updated_at,
+    };
+  }
+
   async dashboardSummary() {
     const [content, generatedToday, active, ready, scheduled, published, failed, upcoming] = await Promise.all([
       this.database.query<CountRow>('SELECT count(*)::text count FROM content_items'),

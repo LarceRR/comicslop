@@ -735,6 +735,13 @@ interface ScheduleSettings {
 
 export function SettingsPage() {
   const queryClient = useQueryClient();
+  const publicationPreferences = useQuery({ queryKey: ['publication-preferences'], queryFn: () => api<{ defaultProviders: string[]; updatedAt: string | null }>('/api/v1/settings/preferences') });
+  const [defaultProviders, setDefaultProviders] = useState<string[]>(['instagram', 'vk']);
+  useEffect(() => { if (publicationPreferences.data) setDefaultProviders(publicationPreferences.data.defaultProviders); }, [publicationPreferences.data]);
+  const publicationPreferencesMutation = useMutation({
+    mutationFn: (providers: string[]) => api<{ defaultProviders: string[]; updatedAt: string | null }>('/api/v1/settings/preferences', { method: 'PATCH', body: JSON.stringify({ defaultProviders: providers }) }),
+    onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['publication-preferences'] }); },
+  });
   const schedule = useQuery({ queryKey: ['schedule-settings'], queryFn: () => api<ScheduleSettings>('/api/v1/schedule/settings') });
   const status = useQuery({ queryKey: ['schedule-status'], queryFn: () => api<Json>('/api/v1/schedule/status'), refetchInterval: 30_000 });
   const health = useQuery({ queryKey: ['settings-health'], queryFn: () => api<Json>('/api/v1/dashboard/health'), refetchInterval: 30_000 });
@@ -771,7 +778,17 @@ export function SettingsPage() {
         <strong>Today</strong><span>{str(status.data.localDate)} · {str(status.data.localTime)} ({str(status.data.timezone, form.timezone)})</span><span>{num(status.data.used)} / {num(status.data.dailyQuota)} generated · {num(status.data.remaining)} remaining</span><span>Next generation slot: {status.data.enabled === false || status.data.paused === true ? 'Not active' : str(status.data.nextSlotLocalTime, 'No further slot today')}</span>
       </div>}
     </section>
-    <section className="panel settings-form"><h2>System health</h2>{health.isLoading ? <div className="skeleton-line"/> : health.isError ? <ErrorState error={health.error}/> : <>
+    <section className="panel settings-form"><div><h2>Publishing defaults</h2><p className="muted-caption">Choose the social channels that receive newly generated comics after quality review. Existing distributions are not changed.</p></div>
+      {publicationPreferences.isLoading ? <div className="skeleton-line"/> : publicationPreferences.isError ? <ErrorState error={publicationPreferences.error} onRetry={() => void publicationPreferences.refetch()}/> : <>
+        <label className="provider-setting"><input type="checkbox" checked={defaultProviders.includes('instagram')} onChange={(event) => setDefaultProviders((current) => event.target.checked ? [...current, 'instagram'] : current.filter((value) => value !== 'instagram'))}/><span><strong>Instagram</strong><small>Publish to the connected Instagram professional account.</small></span></label>
+        <label className="provider-setting"><input type="checkbox" checked={defaultProviders.includes('vk')} onChange={(event) => setDefaultProviders((current) => event.target.checked ? [...current, 'vk'] : current.filter((value) => value !== 'vk'))}/><span><strong>VK</strong><small>Publish to the connected VK destination.</small></span></label>
+        <MutationError error={publicationPreferencesMutation.error}/>
+        <div className="card-actions"><button className="secondary-button" onClick={() => setDefaultProviders(publicationPreferences.data?.defaultProviders ?? ['instagram', 'vk'])}>Reset</button><button className="primary-button" disabled={!defaultProviders.length || publicationPreferencesMutation.isPending || JSON.stringify(defaultProviders.slice().sort()) === JSON.stringify((publicationPreferences.data?.defaultProviders ?? ['instagram', 'vk']).slice().sort())} onClick={() => publicationPreferencesMutation.mutate(defaultProviders)}><Save size={15}/>{publicationPreferencesMutation.isPending ? 'Saving…' : 'Save publishing defaults'}</button></div>
+        {!defaultProviders.length && <span className="error-text">Select at least one destination.</span>}
+        <span className="muted-caption">Unconnected selected accounts remain visible as deliveries requiring account connection. You can connect them in Connections and retry.</span>
+      </>}
+    </section>
+        <section className="panel settings-form"><h2>System health</h2>{health.isLoading ? <div className="skeleton-line"/> : health.isError ? <ErrorState error={health.error}/> : <>
       <HealthRow label="Backend" value={str(health.data?.status)}/>
       <HealthRow label="Database" value={str((health.data?.checks as Json | undefined)?.database)}/>
       <HealthRow label="Redis" value={str((health.data?.checks as Json | undefined)?.redis)}/>
