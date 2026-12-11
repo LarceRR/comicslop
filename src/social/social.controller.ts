@@ -51,6 +51,14 @@ export class SocialController {
     }
   }
 
+  @Post(':provider/permissions/refresh')
+  refreshPermissions(@Param('provider') provider: SocialProvider) {
+    if (provider !== 'instagram') {
+      throw new Error('Permission introspection is only supported for Instagram');
+    }
+    return this.connections.refreshInstagramPermissions();
+  }
+
   @Delete(':provider')
   disconnect(@Param('provider') provider: SocialProvider) {
     return this.connections.disconnect(provider).then(() => ({ disconnected: true }));
