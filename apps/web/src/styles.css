@@ -338,3 +338,23 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .provider-setting span, .provider-setting strong, .provider-setting small { display: block; }
 .provider-setting strong { color: var(--text); font-size: 12px; }
 .provider-setting small { margin-top: 4px; color: var(--muted); font-size: 10px; }
+
+
+/* Social connection cards: resilient metadata and readable permission chips */
+.account-card{min-width:0;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.account-heading{min-width:0;margin:0}
+.account-heading>div:last-child{min-width:0;flex:1}
+.account-heading strong{font-size:14px;line-height:1.35}
+.account-heading span{overflow-wrap:anywhere;line-height:1.45}
+.account-card>.status-badge{align-self:flex-start;max-width:100%}
+.account-card .connection-details{display:grid;grid-template-columns:minmax(0,1fr);gap:0;min-width:0;margin:0}
+.account-card .connection-details>div{display:grid;grid-template-columns:minmax(104px,.42fr) minmax(0,1fr);align-items:start;gap:12px;min-width:0;padding:10px 0;border-bottom:1px solid var(--border)}
+.account-card .connection-details dt{font-size:11px;line-height:1.5}
+.account-card .connection-details dd{min-width:0;text-align:left;overflow-wrap:anywhere;word-break:break-word;line-height:1.5}
+.account-card .connection-details .connection-scopes{grid-template-columns:minmax(0,1fr);gap:7px}
+.scope-list{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.scope-chip{display:inline-flex;max-width:100%;padding:5px 7px;border:1px solid var(--border);border-radius:4px;background:#111419;color:#cbd1d8;font:10px/1.35 ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere;word-break:break-word}
+.scope-empty{display:block;color:var(--muted);font-size:11px;line-height:1.5}
+.account-card .connection-actions{display:flex;justify-content:flex-start;flex-wrap:wrap;gap:8px;margin-top:auto}
+.account-card .connection-actions button{min-width:0;max-width:100%;white-space:normal;line-height:1.35}
+@media(max-width:768px){.account-card{padding:14px}.account-card .connection-details>div{grid-template-columns:minmax(92px,.38fr) minmax(0,1fr);gap:9px}.account-card .connection-actions{width:100%}.account-card .connection-actions button{flex:1 1 130px}}
