@@ -65,12 +65,12 @@ function MutationError({ error }: { error: unknown }) {
   return <div className="inline-error"><AlertTriangle size={15}/>{error instanceof Error ? error.message : 'Operation failed'}</div>;
 }
 
-function ConfirmInline({ title, description, onCancel, onConfirm, busy }: {
-  title: string; description: string; onCancel: () => void; onConfirm: () => void; busy?: boolean;
+function ConfirmInline({ title, description, onCancel, onConfirm, busy, confirmLabel = 'Confirm', confirmVariant = 'danger' }: {
+  title: string; description: string; onCancel: () => void; onConfirm: () => void; busy?: boolean; confirmLabel?: string; confirmVariant?: 'danger' | 'primary';
 }) {
   return <div className="confirm-inline" role="alertdialog" aria-live="polite">
     <div><strong>{title}</strong><span>{description}</span></div>
-    <div className="card-actions"><button className="secondary-button" onClick={onCancel} disabled={busy}>Keep</button><button className="danger-button" onClick={onConfirm} disabled={busy}>{busy ? 'Working…' : 'Confirm'}</button></div>
+    <div className="card-actions"><button className="secondary-button" onClick={onCancel} disabled={busy}>Keep</button><button className={confirmVariant === 'primary' ? 'primary-button' : 'danger-button'} onClick={onConfirm} disabled={busy}>{busy ? 'Working…' : confirmLabel}</button></div>
   </div>;
 }
 
@@ -221,6 +221,7 @@ export function ContentPage() {
 
 export function GenerationPage() {
   const [brief, setBrief] = useState('');
+  const [showCreateConfirmation, setShowCreateConfirmation] = useState(false);
   const [selectedId, setSelectedId] = useState('');
   const queryClient = useQueryClient();
   const runs = useQuery({ queryKey: ['runs'], queryFn: () => api<Json[]>('/api/v1/production/runs?limit=50'), refetchInterval: 8_000 });
@@ -237,7 +238,16 @@ export function GenerationPage() {
   return <>
     <PageHeader title="Generation" description="Create and monitor production runs"/>
     <div className="panel create-panel"><textarea className="text-input" value={brief} onChange={(event) => setBrief(event.target.value)} placeholder="Describe the comic, characters, tone and target language…"/>
-      <button className="primary-button" disabled={brief.trim().length < 10 || create.isPending} onClick={() => create.mutate()}><Play size={16}/>{create.isPending ? 'Starting…' : 'Create generation'}</button>
+      <button className="primary-button" disabled={brief.trim().length < 10 || create.isPending} onClick={() => setShowCreateConfirmation(true)}><Play size={16}/>{create.isPending ? 'Starting…' : 'Create generation'}</button>
+      {showCreateConfirmation && <ConfirmInline
+        title="Start a paid generation?"
+        description="This starts text and image model requests and may consume Replicate provider credits."
+        onCancel={() => setShowCreateConfirmation(false)}
+        onConfirm={() => { create.mutate(); setShowCreateConfirmation(false); }}
+        busy={create.isPending}
+        confirmVariant="primary"
+        confirmLabel="Start generation"
+      />}
     </div>
     <MutationError error={create.error || retry.error || cancel.error}/>
     {runs.isLoading ? <LoadingState rows={3}/> : runs.isError ? <ErrorState error={runs.error} onRetry={() => void runs.refetch()}/> :
@@ -369,6 +379,7 @@ export function PromptsPage() {
 export function PublicationsPage() {
   const [filter, setFilter] = useState('all');
   const [scheduleValues, setScheduleValues] = useState<Record<string, string>>({});
+  const [pendingAction, setPendingAction] = useState<{ id: string; action: 'publish' | 'cancel' } | null>(null);
   const [reconciliation, setReconciliation] = useState<Record<string, { externalPostId: string; permalink: string; note: string }>>({});
   const queryClient = useQueryClient();
   const data = useQuery({ queryKey: ['distributions'], queryFn: () => api<Distribution[]>('/api/v1/publications/distributions?limit=100'), refetchInterval: 10_000 });
@@ -401,7 +412,7 @@ export function PublicationsPage() {
   });
   const all = (data.data ?? []).flatMap((distribution) => (distribution.deliveries ?? []).map((delivery) => ({ ...delivery, contentItemId: distribution.contentItemId })));
   const filtered = filter === 'all' ? all : all.filter((delivery) => delivery.status === filter);
-  const filters = ['all', 'ready', 'scheduled', 'queued', 'publishing', 'published', 'failed', 'unknown', 'cancelled'];
+  const filters = ['all', 'ready', 'scheduled', 'queued', 'publishing', 'published', 'failed', 'needs_reauth', 'unknown', 'cancelled'];
   const sharedError = schedule.error || publish.error || cancel.error || retry.error || reconcile.error;
   return <>
     <PageHeader title="Publications" description="Independent platform deliveries, scheduling and recovery"/>
@@ -417,13 +428,23 @@ export function PublicationsPage() {
         </div>
         <StatusBadge status={delivery.status}/>
         <div className="publication-controls">
-          {['ready', 'scheduled', 'queued', 'needs_reauth'].includes(delivery.status) && <>
+          {['ready', 'scheduled', 'queued'].includes(delivery.status) && <>
             <label className="schedule-input"><span>Publish at</span><input type="datetime-local" value={scheduleValues[delivery.id] ?? (delivery.scheduledAt ? localInputDate(new Date(String(delivery.scheduledAt))) : '')} onChange={(e) => setScheduleValues((current) => ({ ...current, [delivery.id]: e.target.value }))}/></label>
             <button className="secondary-button" disabled={!scheduleValues[delivery.id] || schedule.isPending} onClick={() => schedule.mutate({ id: delivery.id, at: scheduleValues[delivery.id] })}>Schedule</button>
-            <button className="primary-button" disabled={publish.isPending} onClick={() => publish.mutate(delivery.id)}><Send size={14}/>Now</button>
           </>}
-          {delivery.status === 'failed' && <button className="secondary-button" disabled={retry.isPending} onClick={() => retry.mutate(delivery.id)}><RotateCcw size={14}/>Retry</button>}
-          {['queued', 'scheduled', 'ready', 'needs_reauth'].includes(delivery.status) && <button className="danger-button" disabled={cancel.isPending} onClick={() => cancel.mutate(delivery.id)}>Cancel</button>}
+          {['ready', 'scheduled', 'queued', 'needs_reauth'].includes(delivery.status) && <button className="primary-button" disabled={publish.isPending} onClick={() => setPendingAction({ id: delivery.id, action: 'publish' })}><Send size={14}/>Now</button>}
+          {['failed', 'needs_reauth'].includes(delivery.status) && <button className="secondary-button" disabled={retry.isPending} onClick={() => retry.mutate(delivery.id)}><RotateCcw size={14}/>{delivery.status === 'needs_reauth' ? 'Retry after reconnect' : 'Retry'}</button>}
+          {['queued', 'scheduled', 'ready', 'needs_reauth'].includes(delivery.status) && <button className="danger-button" disabled={cancel.isPending} onClick={() => setPendingAction({ id: delivery.id, action: 'cancel' })}>Cancel</button>}
+        </div>
+        {pendingAction?.id === delivery.id && <ConfirmInline
+          title={pendingAction.action === 'publish' ? 'Publish this delivery now?' : 'Cancel this delivery?'}
+          description={pendingAction.action === 'publish' ? 'The provider will receive this post immediately. Check the preview and target account before proceeding.' : 'The selected platform delivery will be cancelled. Other platforms are not affected.'}
+          onCancel={() => setPendingAction(null)}
+          onConfirm={() => { if (pendingAction.action === 'publish') publish.mutate(delivery.id); else cancel.mutate(delivery.id); setPendingAction(null); }}
+          busy={publish.isPending || cancel.isPending}
+          confirmVariant={pendingAction.action === 'publish' ? 'primary' : 'danger'}
+          confirmLabel={pendingAction.action === 'publish' ? 'Publish now' : 'Cancel delivery'}
+        />}
           {delivery.status === 'unknown' && <>
             <label className="schedule-input"><span>Provider post ID (required if published)</span><input value={reconciliation[delivery.id]?.externalPostId ?? ''} onChange={(e) => setReconciliation((current) => ({ ...current, [delivery.id]: { externalPostId: e.target.value, permalink: current[delivery.id]?.permalink ?? '', note: current[delivery.id]?.note ?? '' } }))} placeholder="Instagram / VK post ID"/></label>
             <label className="schedule-input"><span>Post permalink (optional)</span><input value={reconciliation[delivery.id]?.permalink ?? ''} onChange={(e) => setReconciliation((current) => ({ ...current, [delivery.id]: { externalPostId: current[delivery.id]?.externalPostId ?? '', permalink: e.target.value, note: current[delivery.id]?.note ?? '' } }))} placeholder="https://…"/></label>
@@ -475,6 +496,7 @@ export function CalendarPage() {
 }
 
 export function ConnectionsPage() {
+  const [confirmDisconnect, setConfirmDisconnect] = useState('');
   const queryClient = useQueryClient();
   const connections = useQuery({ queryKey: ['connections'], queryFn: () => api<Json[]>('/api/v1/connections') });
   const connect = useMutation({
@@ -496,7 +518,8 @@ export function ConnectionsPage() {
           <StatusBadge status={str(connection?.status, 'disconnected')}/>
           {connection && <dl><div><dt>Account ID</dt><dd>{str(connection.externalId)}</dd></div><div><dt>Scopes</dt><dd>{Array.isArray(connection.scopes) ? connection.scopes.join(', ') : 'Not reported'}</dd></div><div><dt>Connected</dt><dd>{formatDate(connection.connectedAt)}</dd></div><div><dt>Token expires</dt><dd>{formatDate(connection.tokenExpiresAt)}</dd></div><div><dt>Last validation</dt><dd>{formatDate(connection.lastValidatedAt)}</dd></div></dl>}
           <div className="card-actions"><button className="primary-button" disabled={connect.isPending} onClick={() => connect.mutate({ provider, replace: Boolean(connection) })}>{connection ? 'Reconnect / replace' : 'Connect account'}</button>
-            {connection && <button className="danger-button" disabled={disconnect.isPending} onClick={() => disconnect.mutate(provider)}>Disconnect</button>}</div>
+            {connection && <button className="danger-button" disabled={disconnect.isPending} onClick={() => setConfirmDisconnect(provider)}>Disconnect</button>}</div>
+          {confirmDisconnect === provider && <ConfirmInline title={'Disconnect ' + provider + '?'} description="This removes the stored credentials and may leave pending deliveries unable to publish until reconnected." onCancel={() => setConfirmDisconnect('')} onConfirm={() => { disconnect.mutate(provider); setConfirmDisconnect(''); }} busy={disconnect.isPending} confirmLabel="Disconnect"/>}
         </article>;
       })}</div>
       <p className="muted-caption security-note">OAuth tokens remain encrypted on the backend. The browser only receives the authorization redirect URL.</p>
