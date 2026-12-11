@@ -358,3 +358,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .account-card .connection-actions{display:flex;justify-content:flex-start;flex-wrap:wrap;gap:8px;margin-top:auto}
 .account-card .connection-actions button{min-width:0;max-width:100%;white-space:normal;line-height:1.35}
 @media(max-width:768px){.account-card{padding:14px}.account-card .connection-details>div{grid-template-columns:minmax(92px,.38fr) minmax(0,1fr);gap:9px}.account-card .connection-actions{width:100%}.account-card .connection-actions button{flex:1 1 130px}}
+
+.account-card .connection-actions button{flex:0 1 auto}
+@media(max-width:768px){.account-card .connection-actions button{flex:1 1 130px}}
