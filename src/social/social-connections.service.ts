@@ -58,6 +58,9 @@ interface MetaInstagramAccount {
 interface MetaAssignedInstagramAccounts {
   data?: MetaInstagramAccount[];
 }
+interface MetaDebugTokenResponse {
+  data?: { is_valid?: boolean; scopes?: string[] };
+}
 interface VkGroup { id?: number; name?: string; }
 interface VkGroupsResponse {
   response?: VkGroup[];
@@ -340,17 +343,12 @@ export class SocialConnectionsService {
       throw new BadRequestException('Meta returned an Instagram account without an ID');
     }
 
+    const scopes = await this.inspectInstagramTokenScopes(accessToken, version);
+
     return {
       externalId: account.id,
       displayName: account.username ? '@' + account.username : 'Instagram ' + account.id,
-      scopes: [
-        'instagram_basic',
-        'instagram_content_publish',
-        'instagram_manage_comments',
-        'instagram_manage_messages',
-        'ads_management',
-        'ads_read',
-      ],
+      scopes,
       expiresAt: typeof token.expires_in === 'number' && token.expires_in > 0
         ? new Date(Date.now() + token.expires_in * 1000)
         : null,
@@ -361,6 +359,24 @@ export class SocialConnectionsService {
         clientBusinessId: systemUser.client_business_id,
       },
     };
+  }
+
+  private async inspectInstagramTokenScopes(accessToken: string, version: string): Promise<string[]> {
+    // Meta's debug_token endpoint reports permissions on the token itself.
+    // If introspection is unavailable for this token type, do not fabricate scopes.
+    try {
+      const appAccessToken = required(this.config, 'META_APP_ID') + '|' + required(this.config, 'META_APP_SECRET');
+      const url = new URL('https://graph.facebook.com/' + version + '/debug_token');
+      url.searchParams.set('input_token', accessToken);
+      url.searchParams.set('access_token', appAccessToken);
+      const result = await parseMetaJson<MetaDebugTokenResponse>(await fetch(url, {
+        signal: AbortSignal.timeout(15_000),
+      }));
+      if (result.data?.is_valid !== true || !Array.isArray(result.data.scopes)) return [];
+      return [...new Set(result.data.scopes.filter((scope): scope is string => typeof scope === 'string'))].sort();
+    } catch {
+      return [];
+    }
   }
 
   private async exchangeVkCode(code: string) {
