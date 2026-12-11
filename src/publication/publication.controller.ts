@@ -21,6 +21,11 @@ export class PublicationController {
     private readonly publication: PublicationService,
   ) {}
 
+  @Post('content/:contentId/distribute')
+  distribute(@Param('contentId', new ParseUUIDPipe()) contentId: string) {
+    return this.publication.createForContent(contentId);
+  }
+
   @Get('distributions')
   list(@Query('limit') limit: string | undefined) {
     const parsed = limit ? Number(limit) : 50;

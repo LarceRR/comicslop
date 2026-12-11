@@ -106,6 +106,7 @@ export class CrmService {
     const where = filters.length ? 'WHERE ' + filters.join(' AND ') : '';
     const result = await this.database.query(
       `SELECT c.id, c.title, c.caption, c.story, c.status, c.created_at, c.updated_at,
+        c.rating, c.rating_feedback,
         (SELECT count(*)::integer FROM media_assets m WHERE m.content_item_id = c.id AND m.status = 'ready') AS slide_count,
         (SELECT m.id FROM media_assets m WHERE m.content_item_id = c.id AND m.status = 'ready' ORDER BY m.position ASC LIMIT 1) AS cover_asset_id
        FROM content_items c ${where} ORDER BY c.updated_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`,
@@ -127,6 +128,25 @@ export class CrmService {
       this.database.query('SELECT * FROM content_change_history WHERE content_item_id = $1 ORDER BY created_at DESC', [id]),
     ]);
     return { ...content, slides: slides.rows, deliveries: deliveries.rows, history: history.rows };
+  }
+
+  async rateContent(id: string, body: Record<string, unknown>) {
+    const rating = body.rating;
+    const feedback = body.feedback;
+    if (!Number.isInteger(rating) || Number(rating) < 1 || Number(rating) > 5) {
+      throw new BadRequestException('rating must be an integer from 1 to 5');
+    }
+    if (feedback !== undefined && (typeof feedback !== 'string' || feedback.length > 1000)) {
+      throw new BadRequestException('feedback must be a string no longer than 1000 characters');
+    }
+    const result = await this.database.query(
+      'UPDATE content_items SET rating = $2, rating_feedback = $3, updated_at = now() WHERE id = $1 RETURNING id, title, rating, rating_feedback, updated_at',
+      [id, rating, typeof feedback === 'string' ? feedback.trim() || null : null],
+    );
+    const row = result.rows[0];
+    if (!row) throw new NotFoundException('Content item was not found');
+    await this.audit('content.rated', 'content', id, { rating, hasFeedback: Boolean(feedback) });
+    return row;
   }
 
   async contentPatch(id: string, body: Record<string, unknown>) {
