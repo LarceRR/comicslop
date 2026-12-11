@@ -1,0 +1,269 @@
+import 'dotenv/config';
+import { randomUUID } from 'node:crypto';
+import { ConfigService } from '@nestjs/config';
+import { Pool } from 'pg';
+import sharp from 'sharp';
+import { MediaService } from '../src/media/media.service';
+import { MediaStorageService } from '../src/media/media-storage.service';
+import {
+  InstagramPublicationAdapter,
+  MockInstagramPublicationAdapter,
+  MockVkPublicationAdapter,
+  VkPublicationAdapter,
+} from '../src/publication/platform-adapters';
+import { PublicationService } from '../src/publication/publication.service';
+import { SocialConnectionsService } from '../src/social/social-connections.service';
+
+const EXPECTED_INSTAGRAM_ACCOUNT_ID = '17841435054516084';
+const EXPECTED_INSTAGRAM_USERNAME = 'comicslop';
+const SLIDE_COUNT = 5;
+const WIDTH = 1080;
+const HEIGHT = 1350;
+
+interface InstagramAccountResponse {
+  id?: string;
+  username?: string;
+  error?: {
+    message?: string;
+    type?: string;
+    code?: number;
+  };
+}
+
+interface DeliverySummary {
+  id: string;
+  provider: string;
+  status: string;
+  lastError?: string | null;
+  permalink?: string | null;
+  externalPostId?: string | null;
+}
+
+function safeErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : 'Unexpected smoke-test failure';
+  return message
+    .replace(/access_token=[^&\s]+/gi, 'access_token=[REDACTED]')
+    .replace(/Bearer\s+\S+/gi, 'Bearer [REDACTED]')
+    .slice(0, 500);
+}
+
+async function validateInstagramAccount(
+  accountId: string,
+  accessToken: string,
+  apiVersion: string,
+): Promise<string> {
+  const url = new URL('https://graph.facebook.com/' + apiVersion + '/' + encodeURIComponent(accountId));
+  url.searchParams.set('fields', 'id,username');
+  url.searchParams.set('access_token', accessToken);
+
+  const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+  const payload = await response.json().catch(() => null) as InstagramAccountResponse | null;
+  if (!response.ok || !payload || payload.error) {
+    const detail = payload?.error?.message ?? 'HTTP ' + String(response.status);
+    throw new Error('Instagram Graph API account validation failed: ' + detail);
+  }
+  if (payload.id !== accountId) {
+    throw new Error('Meta returned an unexpected Instagram account ID');
+  }
+  const username = payload.username?.toLowerCase();
+  if (username !== EXPECTED_INSTAGRAM_USERNAME) {
+    throw new Error('Connected Instagram username does not match the expected @comicslop account');
+  }
+  return '@' + payload.username;
+}
+
+async function createTestJpeg(position: number): Promise<Buffer> {
+  const index = String(position + 1).padStart(2, '0');
+  const svg = [
+    '<svg width="' + WIDTH + '" height="' + HEIGHT + '" xmlns="http://www.w3.org/2000/svg">',
+    '<rect x="64" y="64" width="952" height="1222" fill="#171717" stroke="#FFAE00" stroke-width="8"/>',
+    '<rect x="64" y="980" width="952" height="306" fill="#242424"/>',
+    '<text x="112" y="190" font-family="Arial, sans-serif" font-size="46" font-weight="700" fill="#FFFFFF">COMICSLOP</text>',
+    '<text x="112" y="560" font-family="Arial, sans-serif" font-size="76" font-weight="700" fill="#FFAE00">INSTAGRAM</text>',
+    '<text x="112" y="650" font-family="Arial, sans-serif" font-size="76" font-weight="700" fill="#FFAE00">API TEST</text>',
+    '<text x="112" y="1100" font-family="Arial, sans-serif" font-size="44" fill="#FFFFFF">STATIC TEST IMAGE</text>',
+    '<text x="112" y="1190" font-family="Arial, sans-serif" font-size="42" fill="#FFAE00">' + index + ' / 05</text>',
+    '</svg>',
+  ].join('');
+
+  return sharp({
+    create: {
+      width: WIDTH,
+      height: HEIGHT,
+      channels: 3,
+      background: { r: 23, g: 23, b: 23 },
+    },
+  })
+    .composite([{ input: Buffer.from(svg) }])
+    .jpeg({ quality: 90 })
+    .toBuffer();
+}
+
+async function main(): Promise<void> {
+  const config = new ConfigService();
+  const databaseUrl = process.env.DATABASE_URL;
+  const tokenEncryptionKey = process.env.TOKEN_ENCRYPTION_KEY;
+  if (!databaseUrl) throw new Error('DATABASE_URL is missing');
+  if (!tokenEncryptionKey) throw new Error('TOKEN_ENCRYPTION_KEY is missing');
+
+  const pool = new Pool({
+    connectionString: databaseUrl,
+    max: 2,
+    connectionTimeoutMillis: 5_000,
+    application_name: 'comicslop-instagram-smoke-test',
+  });
+
+  let contentId: string | undefined;
+  let distributionCreated = false;
+  const uploadedAssetIds: string[] = [];
+
+  try {
+    const social = new SocialConnectionsService(pool, config);
+    const credentials = await social.getCredentials('instagram');
+    if (credentials.externalId !== EXPECTED_INSTAGRAM_ACCOUNT_ID) {
+      throw new Error('Connected Instagram account ID is not the expected @comicslop destination');
+    }
+
+    const apiVersion = config.get<string>('META_GRAPH_API_VERSION', 'v27.0');
+    const username = await validateInstagramAccount(
+      credentials.externalId,
+      credentials.accessToken,
+      apiVersion,
+    );
+    await pool.query(
+      "UPDATE social_connections SET last_validated_at = now(), updated_at = now() WHERE provider = 'instagram' AND external_id = $1 AND status = 'connected'",
+      [credentials.externalId],
+    );
+
+    console.log('PASS Instagram Graph API token validation: ' + username);
+    console.log('PASS Connected account ID: ' + credentials.externalId);
+
+    if (!process.argv.includes('--confirm-publish')) {
+      console.log('Preflight only: no media uploaded and no post published.');
+      console.log('To publish the five-slide test carousel, run: npm run instagram:smoke -- --confirm-publish');
+      return;
+    }
+
+    if (config.get<string>('SOCIAL_PROVIDER_MODE', 'mock') !== 'live') {
+      throw new Error('Set SOCIAL_PROVIDER_MODE=live in .env and restart the API before publishing');
+    }
+    if (config.get<string>('MEDIA_DRIVER', 'local') !== 'r2') {
+      throw new Error('Instagram smoke publishing requires MEDIA_DRIVER=r2');
+    }
+
+    const connected = await pool.query<{ provider: string }>(
+      "SELECT provider FROM social_connections WHERE status = 'connected'",
+    );
+    const connectedProviders = connected.rows.map((row) => row.provider);
+    if (connectedProviders.some((provider) => provider !== 'instagram')) {
+      throw new Error('Safety check: disconnect other live destinations before this Instagram-only test');
+    }
+
+    const mediaStorage = new MediaStorageService(config);
+    const media = new MediaService(pool, mediaStorage);
+    const publication = new PublicationService(
+      pool,
+      media,
+      social,
+      config,
+      new MockVkPublicationAdapter(),
+      new MockInstagramPublicationAdapter(),
+      new VkPublicationAdapter(config),
+      new InstagramPublicationAdapter(config),
+    );
+
+    const marker = randomUUID().slice(0, 8);
+    const title = 'Comicslop Instagram API smoke test ' + marker;
+    const caption = 'Comicslop API smoke test. Five static test slides. Temporary technical post.';
+    const content = await pool.query<{ id: string }>(
+      "INSERT INTO content_items (title, caption, story, quality_report, status) VALUES ($1, $2, $3::jsonb, $4::jsonb, 'ready') RETURNING id",
+      [
+        title,
+        caption,
+        JSON.stringify({ smokeTest: true, slideCount: SLIDE_COUNT, marker }),
+        JSON.stringify({ smokeTest: true, diagnostics: [], visual: { slideCount: SLIDE_COUNT, complete: true } }),
+      ],
+    );
+    contentId = content.rows[0]?.id;
+    if (!contentId) throw new Error('Could not create the temporary test content item');
+
+    for (let position = 0; position < SLIDE_COUNT; position += 1) {
+      const bytes = await createTestJpeg(position);
+      const asset = await media.addSlide(contentId, position, bytes.toString('base64'));
+      uploadedAssetIds.push(asset.id);
+      console.log('Uploaded test slide ' + String(position + 1) + '/' + String(SLIDE_COUNT));
+    }
+
+    const publicationSlides = await media.getPublicationSlides(contentId);
+    if (publicationSlides.length !== SLIDE_COUNT) {
+      throw new Error('R2 preflight expected exactly five publication images');
+    }
+    for (const slide of publicationSlides) {
+      if (slide.mimeType !== 'image/jpeg' || !slide.publicUrl.startsWith('https://')) {
+        throw new Error('R2 preflight found a slide without JPEG format and an HTTPS URL');
+      }
+      const response = await fetch(slide.publicUrl, { signal: AbortSignal.timeout(20_000) });
+      if (!response.ok) {
+        throw new Error('R2 public media URL returned HTTP ' + String(response.status));
+      }
+      const bytes = await response.arrayBuffer();
+      if (bytes.byteLength < 100) throw new Error('R2 public media URL returned an empty image');
+    }
+    console.log('PASS R2: all five public HTTPS JPEG URLs are readable');
+
+    const distribution = await publication.createForContent(contentId);
+    distributionCreated = true;
+    const instagramDelivery = (distribution.deliveries as DeliverySummary[])
+      .find((delivery) => delivery.provider === 'instagram');
+    if (!instagramDelivery || instagramDelivery.status !== 'queued') {
+      throw new Error('Instagram delivery was not queued: ' + (instagramDelivery?.status ?? 'missing'));
+    }
+    const vkDelivery = (distribution.deliveries as DeliverySummary[])
+      .find((delivery) => delivery.provider === 'vk');
+    if (vkDelivery && vkDelivery.status !== 'needs_reauth') {
+      throw new Error('Safety check: VK delivery unexpectedly entered ' + vkDelivery.status);
+    }
+
+    console.log('Publishing one five-slide carousel to ' + username + '...');
+    await publication.processDelivery(instagramDelivery.id);
+
+    const deadline = Date.now() + 240_000;
+    let delivery = await publication.getDelivery(instagramDelivery.id) as DeliverySummary;
+    while (!['published', 'failed', 'needs_reauth', 'unknown', 'cancelled'].includes(delivery.status)) {
+      if (Date.now() >= deadline) {
+        throw new Error('Instagram publish is still processing. Distribution ID: ' + distribution.id);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      delivery = await publication.getDelivery(instagramDelivery.id) as DeliverySummary;
+    }
+
+    if (delivery.status !== 'published') {
+      throw new Error(
+        'Instagram test delivery ended with status ' + delivery.status +
+        (delivery.lastError ? ': ' + delivery.lastError : '') +
+        '. Distribution ID: ' + distribution.id,
+      );
+    }
+
+    console.log('SUCCESS: Instagram test carousel published.');
+    console.log('Permalink: ' + (delivery.permalink ?? 'not returned by Meta'));
+    console.log('Post ID: ' + (delivery.externalPostId ?? 'not returned'));
+    console.log('Distribution ID: ' + distribution.id);
+    console.log('The test post is public. Delete it manually from Instagram when finished.');
+  } catch (error) {
+    if (contentId && !distributionCreated) {
+      for (const assetId of uploadedAssetIds) {
+        await pool.query('DELETE FROM media_assets WHERE id = $1', [assetId]).catch(() => undefined);
+      }
+      await pool.query('DELETE FROM content_items WHERE id = $1', [contentId]).catch(() => undefined);
+    }
+    throw new Error(safeErrorMessage(error));
+  } finally {
+    await pool.end();
+  }
+}
+
+main().catch((error: unknown) => {
+  console.error('Instagram smoke test failed: ' + safeErrorMessage(error));
+  process.exitCode = 1;
+});
