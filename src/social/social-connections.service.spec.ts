@@ -42,6 +42,79 @@ describe('SocialConnectionsService security boundaries', () => {
     expect(authorization.searchParams.has('scope')).toBe(false);
   });
 
+  it('exchanges Unified Login code, resolves the assigned Instagram account, and stores the token encrypted', async () => {
+    const values: Record<string, string> = {
+      TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+      META_APP_ID: '4825108234481265',
+      META_APP_SECRET: 'test-meta-secret',
+      META_LOGIN_CONFIG_ID: '1161482583177982',
+      INSTAGRAM_REDIRECT_URI: 'https://oauth.example.test/api/v1/connections/instagram/oauth/callback',
+      META_GRAPH_API_VERSION: 'v27.0',
+    };
+    const savedAt = new Date('2026-12-11T08:00:00.000Z');
+    const database = {
+      query: jest.fn()
+        .mockResolvedValueOnce({ rows: [{ replace_existing: false }] })
+        .mockResolvedValueOnce({
+          rows: [{
+            provider: 'instagram',
+            external_id: '17841400000000000',
+            display_name: '@comicslop',
+            granted_scopes: ['instagram_basic', 'instagram_content_publish'],
+            status: 'connected',
+            token_expires_at: null,
+            connected_at: savedAt,
+            last_validated_at: savedAt,
+          }],
+        })
+        .mockResolvedValueOnce({ rows: [], rowCount: 1 }),
+    };
+    const fetchMock = jest.spyOn(global, 'fetch');
+    fetchMock
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        access_token: 'business-system-user-token',
+        token_type: 'bearer',
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        id: 'system-user-123',
+        client_business_id: 'business-456',
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        data: [{ id: '17841400000000000', username: 'comicslop' }],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+
+    const service = new SocialConnectionsService(
+      database as unknown as Pool,
+      { get: (key: string) => values[key] } as unknown as ConfigService,
+    );
+    const result = await service.completeOAuth(
+      'instagram',
+      'owner-session-hash',
+      'single-use-oauth-code',
+      'single-use-state',
+    );
+
+    expect(result).toMatchObject({
+      provider: 'instagram',
+      externalId: '17841400000000000',
+      displayName: '@comicslop',
+      status: 'connected',
+      tokenExpiresAt: null,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const tokenUrl = new URL(String(fetchMock.mock.calls[0]?.[0]));
+    expect(tokenUrl.origin).toBe('https://graph.facebook.com');
+    expect(tokenUrl.pathname).toBe('/v27.0/oauth/access_token');
+    expect(tokenUrl.searchParams.get('client_id')).toBe('4825108234481265');
+    expect(tokenUrl.searchParams.get('code')).toBe('single-use-oauth-code');
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain('/v27.0/me?');
+    expect(String(fetchMock.mock.calls[2]?.[0])).toContain('/v27.0/system-user-123/assigned_instagram_accounts?');
+    const insertCall = database.query.mock.calls[1];
+    expect(String(insertCall?.[0])).toContain('encrypted_credentials');
+    expect(String(insertCall?.[4] ?? '')).not.toContain('business-system-user-token');
+    expect(JSON.stringify(insertCall)).not.toContain('business-system-user-token');
+  });
+
   it('rejects OAuth state replay or a callback from another owner session before calling a provider', async () => {
     const database = { query: jest.fn().mockResolvedValue({ rows: [] }) };
     const service = new SocialConnectionsService(database as unknown as Pool, config as unknown as ConfigService);
