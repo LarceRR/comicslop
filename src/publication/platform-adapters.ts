@@ -6,6 +6,8 @@ import type {
   PublicationRequest,
   PublicationResult,
   PlatformCredentials,
+  PublicationProgressCallback,
+  PublicationProgressEvent,
 } from './publication.types';
 import {
   PublicationAdapterError,
@@ -369,7 +371,11 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
     return issues;
   }
 
-  async publish(request: PublicationRequest, credentials?: PlatformCredentials): Promise<PublicationResult> {
+  async publish(
+    request: PublicationRequest,
+    credentials?: PlatformCredentials,
+    onProgress?: PublicationProgressCallback,
+  ): Promise<PublicationResult> {
     const accessToken = credentials?.accessToken;
     if (!accessToken) throw new PublicationAdapterError('Instagram access token is unavailable', 'needs_reauth');
     const accountId = credentials.externalId;
@@ -377,16 +383,73 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
     const baseUrl = 'https://graph.facebook.com/' +
       this.config.get<string>('META_GRAPH_API_VERSION', 'v27.0');
     const orderedMedia = request.media.slice().sort((a, b) => a.position - b.position);
+    const totalMedia = orderedMedia.length;
+    const isCarousel = totalMedia > 1;
+    const totalContainers = isCarousel ? totalMedia + 1 : 1;
+    let completedContainers = 0;
+    const report = (event: PublicationProgressEvent): void => {
+      try {
+        onProgress?.(event);
+      } catch {
+        // Progress reporting must never interrupt a provider publication.
+      }
+    };
+    const reportProcessing = (item: 'slide' | 'carousel' | 'single', index: number, containerId: string) =>
+      this.waitForContainer(baseUrl, containerId, accessToken, (status) => {
+        report({
+          phase: 'processing',
+          item,
+          index,
+          totalMedia,
+          completedContainers,
+          totalContainers,
+          status,
+        });
+      });
 
-    if (orderedMedia.length === 1) {
+    if (totalMedia === 1) {
       const image = orderedMedia[0];
       if (!image) throw new PublicationAdapterError('Instagram media is missing', 'permanent');
       const container = await this.createContainer(baseUrl, accountId, accessToken, {
         image_url: image.publicUrl,
         caption: request.caption || request.title,
       });
-      await this.waitForContainer(baseUrl, container, accessToken);
+      report({
+        phase: 'container_created',
+        item: 'single',
+        index: 1,
+        totalMedia,
+        completedContainers,
+        totalContainers,
+      });
+      await reportProcessing('single', 1, container);
+      completedContainers += 1;
+      report({
+        phase: 'container_ready',
+        item: 'single',
+        index: 1,
+        totalMedia,
+        completedContainers,
+        totalContainers,
+        status: 'FINISHED',
+      });
+      report({
+        phase: 'publishing',
+        item: 'single',
+        index: 1,
+        totalMedia,
+        completedContainers,
+        totalContainers,
+      });
       const published = await this.publishContainer(baseUrl, accountId, accessToken, container);
+      report({
+        phase: 'published',
+        item: 'single',
+        index: 1,
+        totalMedia,
+        completedContainers,
+        totalContainers,
+      });
       return {
         externalPostId: published.id,
         permalink: published.permalink ?? null,
@@ -396,13 +459,33 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
     }
 
     const childIds: string[] = [];
-    for (const image of orderedMedia) {
+    for (let index = 0; index < orderedMedia.length; index += 1) {
+      const image = orderedMedia[index];
+      if (!image) throw new PublicationAdapterError('Instagram slide is missing at position ' + String(index + 1), 'permanent');
       const childId = await this.createContainer(baseUrl, accountId, accessToken, {
         image_url: image.publicUrl,
         is_carousel_item: 'true',
       });
-      await this.waitForContainer(baseUrl, childId, accessToken);
+      report({
+        phase: 'container_created',
+        item: 'slide',
+        index: index + 1,
+        totalMedia,
+        completedContainers,
+        totalContainers,
+      });
+      await reportProcessing('slide', index + 1, childId);
+      completedContainers += 1;
       childIds.push(childId);
+      report({
+        phase: 'container_ready',
+        item: 'slide',
+        index: index + 1,
+        totalMedia,
+        completedContainers,
+        totalContainers,
+        status: 'FINISHED',
+      });
     }
 
     const carouselId = await this.createContainer(baseUrl, accountId, accessToken, {
@@ -410,8 +493,42 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
       children: childIds.join(','),
       caption: request.caption || request.title,
     });
-    await this.waitForContainer(baseUrl, carouselId, accessToken);
+    report({
+      phase: 'container_created',
+      item: 'carousel',
+      index: 0,
+      totalMedia,
+      completedContainers,
+      totalContainers,
+    });
+    await reportProcessing('carousel', 0, carouselId);
+    completedContainers += 1;
+    report({
+      phase: 'container_ready',
+      item: 'carousel',
+      index: 0,
+      totalMedia,
+      completedContainers,
+      totalContainers,
+      status: 'FINISHED',
+    });
+    report({
+      phase: 'publishing',
+      item: 'carousel',
+      index: 0,
+      totalMedia,
+      completedContainers,
+      totalContainers,
+    });
     const published = await this.publishContainer(baseUrl, accountId, accessToken, carouselId);
+    report({
+      phase: 'published',
+      item: 'carousel',
+      index: 0,
+      totalMedia,
+      completedContainers,
+      totalContainers,
+    });
     return {
       externalPostId: published.id,
       permalink: published.permalink ?? null,
@@ -436,7 +553,12 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
     return result.id;
   }
 
-  private async waitForContainer(baseUrl: string, containerId: string, accessToken: string): Promise<void> {
+  private async waitForContainer(
+    baseUrl: string,
+    containerId: string,
+    accessToken: string,
+    onStatus?: (status: string) => void,
+  ): Promise<void> {
     const deadline = Date.now() + 180_000;
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 3_000));
@@ -444,7 +566,8 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
       url.searchParams.set('fields', 'status_code,status');
       url.searchParams.set('access_token', accessToken);
       const result = await this.instagramRequest<InstagramApiResponse>(url.toString(), 'GET');
-      const status = result.status_code;
+      const status = result.status_code ?? 'UNKNOWN';
+      onStatus?.(status);
       if (status === 'FINISHED') return;
       if (status === 'ERROR' || status === 'EXPIRED') {
         throw new PublicationAdapterError(result.status ?? 'Instagram media container failed', 'permanent', status);
