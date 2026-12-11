@@ -361,3 +361,38 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 
 .account-card .connection-actions button{flex:0 1 auto}
 @media(max-width:768px){.account-card .connection-actions button{flex:1 1 130px}}
+
+
+/* Connections: a channel-management list, not a two-column catalogue */
+.connections-list{display:flex;flex-direction:column;align-items:stretch;gap:14px;min-width:0}
+.connection-card{display:flex;flex-direction:column;gap:18px;width:100%;min-width:0;padding:22px 24px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
+.connection-card-header{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;min-width:0}
+.connection-identity{display:flex;align-items:center;gap:14px;min-width:0}
+.connection-identity .platform-icon{width:46px;height:46px;flex:0 0 46px;display:grid;place-items:center;border:1px solid var(--border);border-radius:10px;background:#1a1e23;color:#dfb27c;font-size:12px;font-weight:750}
+.connection-identity-copy{min-width:0}
+.connection-identity-copy h2{margin:0;color:var(--text);font-size:16px;font-weight:650;letter-spacing:-.02em;line-height:1.35}
+.connection-identity-copy p{margin:4px 0 0;color:var(--muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.connection-card-header>.status-badge{flex:0 0 auto;margin-top:3px}
+.connection-metadata{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:0;padding:16px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+.connection-meta-item{display:flex;flex-direction:column;gap:6px;min-width:0}
+.connection-meta-item dt{color:var(--muted);font-size:11px;line-height:1.4}
+.connection-meta-item dd{margin:0;color:var(--text);font-size:13px;font-weight:550;font-variant-numeric:tabular-nums;line-height:1.5;overflow-wrap:anywhere}
+.connection-id-item dd{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;letter-spacing:-.02em;white-space:nowrap;overflow-wrap:normal}
+.connection-permissions{display:flex;flex-direction:column;gap:10px;min-width:0}
+.permission-heading{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.permission-heading h3{margin:0;color:var(--text);font-size:13px;font-weight:600}
+.permission-heading span{color:var(--muted);font-size:11px}
+.permission-chips{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.permission-chip{display:inline-flex;align-items:center;max-width:100%;min-height:30px;padding:5px 9px;border:1px solid #343a42;border-radius:5px;background:#171b20;color:#d0d5dc;font-size:11px;line-height:1.35;overflow-wrap:anywhere}
+.permission-empty{margin:0;color:var(--muted);font-size:12px;line-height:1.55}
+.connection-empty-copy{max-width:560px;margin:0;color:var(--muted);font-size:13px;line-height:1.6}
+.connection-footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;padding-top:14px;border-top:1px solid var(--border)}
+.connection-footer-note{color:var(--muted);font-size:11px;line-height:1.5}
+.connection-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;min-width:0}
+.connection-actions button{min-height:40px;white-space:nowrap}
+.connection-disconnect{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 10px;border:1px solid transparent;border-radius:6px;background:transparent;color:#c58d8d;font-size:12px}
+.connection-disconnect:hover{border-color:#503337;background:#241719;color:#e0aaaa}
+.connection-disconnect:disabled{cursor:not-allowed;opacity:.55}
+@media(max-width:900px){.connection-card{padding:18px}.connection-metadata{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:14px}}
+@media(max-width:540px){.connection-card{gap:15px;padding:15px}.connection-card-header{gap:10px}.connection-identity{gap:10px}.connection-identity .platform-icon{width:40px;height:40px;flex-basis:40px}.connection-card-header>.status-badge{font-size:9px}.connection-metadata{grid-template-columns:1fr 1fr;gap:13px 10px}.connection-id-item{grid-column:1/-1}.connection-id-item dd{white-space:normal;overflow-wrap:anywhere}.connection-footer{align-items:flex-start;flex-direction:column}.connection-actions{width:100%;justify-content:flex-start}.connection-actions button{flex:1 1 auto}.connection-disconnect{flex:0 0 auto!important}}
+@media(max-width:360px){.connection-metadata{grid-template-columns:1fr}.connection-id-item{grid-column:auto}.connection-actions{flex-direction:column;align-items:stretch}.connection-actions button{width:100%}.connection-disconnect{width:auto!important}}

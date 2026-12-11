@@ -630,6 +630,17 @@ export function CalendarPage() {
     {data.data && <p className="muted-caption calendar-footnote">The calendar currently shows the latest 100 publication distributions returned by the API.</p>}
   </>;
 }
+const permissionLabels: Record<string, string> = {
+  instagram_basic: 'Basic profile',
+  instagram_content_publish: 'Publish content',
+  instagram_manage_comments: 'Manage comments',
+  instagram_manage_events: 'Manage events',
+  instagram_manage_insights: 'View insights',
+  instagram_manage_messages: 'Manage messages',
+  public_profile: 'Public profile',
+};
+const displayPermission = (scope: string) => permissionLabels[scope] ?? scope.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+
 export function ConnectionsPage() {
   const [confirmDisconnect, setConfirmDisconnect] = useState('');
   const [oauthMessage, setOauthMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -648,6 +659,7 @@ export function ConnectionsPage() {
     next.delete('provider');
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams, queryClient]);
+
   const connections = useQuery({ queryKey: ['connections'], queryFn: () => api<Json[]>('/api/v1/connections') });
   const connect = useMutation({
     mutationFn: async (input: { provider: string; replace: boolean }) => api<{ authorizationUrl: string }>('/api/v1/connections/' + input.provider + '/oauth/start' + (input.replace ? '?replace=true' : ''), { method: 'POST' }),
@@ -661,32 +673,78 @@ export function ConnectionsPage() {
     mutationFn: () => api<Json>('/api/v1/connections/instagram/permissions/refresh', { method: 'POST' }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['connections'] }),
   });
+
   return <>
-    <PageHeader title="Connections" description="Social publishing accounts and OAuth permissions"/>
+    <PageHeader title="Connections" description="Manage the channels that receive your comics."/>
     {oauthMessage && <div className={oauthMessage.type === 'success' ? 'inline-success' : 'inline-error'} role="status">{oauthMessage.text}</div>}
     <MutationError error={connect.error || disconnect.error || refreshPermissions.error}/>
     {connections.isLoading ? <LoadingState rows={2}/> : connections.isError ? <ErrorState error={connections.error} onRetry={() => void connections.refetch()}/> : <>
-      <div className="card-grid">{['instagram', 'vk'].map((provider) => {
-        const connection = connections.data?.find((item) => item.provider === provider);
-        return <article className="account-card" key={provider}>
-          <div className="account-heading"><div className="platform-icon">{provider === 'instagram' ? 'IG' : 'VK'}</div><div><strong>{provider === 'instagram' ? 'Instagram' : 'VK'}</strong><span>{connection ? str(connection.displayName) : 'Not connected'}</span></div></div>
-          <StatusBadge status={str(connection?.status, 'disconnected')}/>
-          {connection && <dl className="connection-details">
-            <div><dt>Account ID</dt><dd className="connection-value">{str(connection.externalId)}</dd></div>
-            <div className="connection-scopes"><dt>Granted permissions</dt><dd>{Array.isArray(connection.scopes) && connection.scopes.length
-              ? <div className="scope-list">{connection.scopes.map((scope) => <span className="scope-chip" key={scope}>{scope}</span>)}</div>
-              : <span className="scope-empty">Meta did not return token permissions</span>}</dd></div>
-            <div><dt>Connected</dt><dd>{formatDate(connection.connectedAt)}</dd></div>
-            <div><dt>Token expires</dt><dd>{formatDate(connection.tokenExpiresAt)}</dd></div>
-            <div><dt>Last validation</dt><dd>{formatDate(connection.lastValidatedAt)}</dd></div>
-          </dl>}
-          <div className="card-actions connection-actions"><button className="primary-button" disabled={connect.isPending} onClick={() => connect.mutate({ provider, replace: Boolean(connection) })}>{connection ? 'Reconnect account' : 'Connect account'}</button>
-            {provider === 'instagram' && connection && <button className="secondary-button" disabled={refreshPermissions.isPending} onClick={() => refreshPermissions.mutate()}>{refreshPermissions.isPending ? 'Checking…' : 'Refresh permissions'}</button>}
-            {connection && <button className="danger-button" disabled={disconnect.isPending} onClick={() => setConfirmDisconnect(provider)}>Disconnect</button>}</div>
-          {confirmDisconnect === provider && <ConfirmInline title={'Disconnect ' + provider + '?'} description="This removes the stored credentials and may leave pending deliveries unable to publish until reconnected." onCancel={() => setConfirmDisconnect('')} onConfirm={() => { disconnect.mutate(provider); setConfirmDisconnect(''); }} busy={disconnect.isPending} confirmLabel="Disconnect"/>}
-        </article>;
-      })}</div>
-      <p className="muted-caption security-note">OAuth tokens remain encrypted on the backend. The browser only receives the authorization redirect URL.</p>
+      <section className="connections-list" aria-label="Social publishing connections">
+        {['instagram', 'vk'].map((provider) => {
+          const connection = connections.data?.find((item) => item.provider === provider);
+          const scopes = Array.isArray(connection?.scopes)
+            ? connection.scopes.filter((scope): scope is string => typeof scope === 'string')
+            : [];
+          const connected = Boolean(connection);
+          return <article className={'connection-card ' + (connected ? 'is-connected' : 'is-disconnected')} key={provider}>
+            <header className="connection-card-header">
+              <div className="connection-identity">
+                <div className="platform-icon" aria-hidden="true">{provider === 'instagram' ? 'IG' : 'VK'}</div>
+                <div className="connection-identity-copy">
+                  <h2>{provider === 'instagram' ? 'Instagram' : 'VK'}</h2>
+                  <p>{connected ? str(connection?.displayName) : 'Connect a destination to publish your comics here.'}</p>
+                </div>
+              </div>
+              <StatusBadge status={str(connection?.status, 'disconnected')}/>
+            </header>
+
+            {connected ? <>
+              <dl className="connection-metadata">
+                <div className="connection-meta-item connection-id-item">
+                  <dt>Account ID</dt>
+                  <dd>{str(connection?.externalId, 'Not available')}</dd>
+                </div>
+                <div className="connection-meta-item">
+                  <dt>Connected</dt>
+                  <dd>{formatDate(connection?.connectedAt)}</dd>
+                </div>
+                <div className="connection-meta-item">
+                  <dt>Token expires</dt>
+                  <dd>{connection?.tokenExpiresAt ? formatDate(connection.tokenExpiresAt) : 'No expiry reported'}</dd>
+                </div>
+                <div className="connection-meta-item">
+                  <dt>Last checked</dt>
+                  <dd>{formatDate(connection?.lastValidatedAt)}</dd>
+                </div>
+              </dl>
+
+              <section className="connection-permissions" aria-label="Granted permissions">
+                <div className="permission-heading">
+                  <h3>Granted permissions</h3>
+                  <span>{scopes.length} {scopes.length === 1 ? 'permission' : 'permissions'}</span>
+                </div>
+                {scopes.length ? <div className="permission-chips">
+                  {scopes.map((scope) => <span className="permission-chip" title={scope} key={scope}>{displayPermission(scope)}</span>)}
+                </div> : <p className="permission-empty">Meta did not return this token’s permissions. Use “Refresh permissions” to check again.</p>}
+              </section>
+            </> : <p className="connection-empty-copy">Connect your {provider === 'instagram' ? 'Instagram professional account' : 'VK community'} to make it available as a publishing destination.</p>}
+
+            <footer className="connection-footer">
+              <div className="connection-footer-note">{connected ? 'Credentials are stored securely.' : 'You can connect this channel at any time.'}</div>
+              <div className="connection-actions">
+                <button className="primary-button" disabled={connect.isPending} onClick={() => connect.mutate({ provider, replace: connected })}>
+                  {connected ? 'Reconnect account' : 'Connect account'}
+                </button>
+                {provider === 'instagram' && connected && <button className="secondary-button" disabled={refreshPermissions.isPending} onClick={() => refreshPermissions.mutate()}>
+                  <RefreshCw size={14}/>{refreshPermissions.isPending ? 'Checking…' : 'Refresh permissions'}
+                </button>}
+                {connected && <button className="connection-disconnect" disabled={disconnect.isPending} onClick={() => setConfirmDisconnect(provider)}>Disconnect</button>}
+              </div>
+            </footer>
+            {confirmDisconnect === provider && <ConfirmInline title={'Disconnect ' + provider + '?'} description="This removes the stored credentials and may leave pending deliveries unable to publish until reconnected." onCancel={() => setConfirmDisconnect('')} onConfirm={() => { disconnect.mutate(provider); setConfirmDisconnect(''); }} busy={disconnect.isPending} confirmLabel="Disconnect"/>}
+          </article>;
+        })}
+      </section>
     </>}
   </>;
 }

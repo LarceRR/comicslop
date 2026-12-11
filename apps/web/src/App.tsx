@@ -69,6 +69,7 @@ function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   useEffect(() => setMobileOpen(false), [location.pathname]);
+  useEffect(() => { window.scrollTo(0, 0); }, [location.pathname]);
 
   useEffect(() => {
     const stream = new EventSource('/api/v1/events/stream');
