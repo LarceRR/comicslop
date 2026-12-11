@@ -41,6 +41,7 @@ export class CrmService {
       [providers],
     );
     const row = result.rows[0];
+    if (!row) throw new ConflictException('Publication preferences could not be saved');
     await this.audit('settings.publication_updated', 'owner_preferences', '1', { defaultProviders: row.default_providers });
     return {
       defaultProviders: row.default_providers,
