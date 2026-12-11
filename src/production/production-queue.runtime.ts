@@ -70,6 +70,7 @@ export class ProductionQueueRuntime implements OnModuleInit, OnModuleDestroy {
         this.dispatchPending(),
         this.production.requeueDueRetries(),
         this.publication.requeueDueRetries(),
+        this.publication.requeueDueSchedules(),
         this.recoverStaleGenerationRuns(),
         this.publication.recoverStalePublishing(),
         this.media.cleanupAbandonedStorage(),

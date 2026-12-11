@@ -517,6 +517,114 @@ export class PublicationService {
     return this.getDelivery(current.id);
   }
 
+  async scheduleDelivery(deliveryId: string, scheduledAt?: string) {
+    if (typeof scheduledAt !== 'string') {
+      throw new BadRequestException('scheduledAt is required');
+    }
+    const parsed = new Date(scheduledAt);
+    if (Number.isNaN(parsed.getTime())) {
+      throw new BadRequestException('scheduledAt must be a valid ISO 8601 date');
+    }
+    if (parsed.getTime() <= Date.now()) {
+      throw new BadRequestException('scheduledAt must be in the future');
+    }
+    const current = await this.getDeliveryRow(deliveryId);
+    if (!['ready', 'scheduled', 'queued'].includes(current.status)) {
+      throw new ConflictException('Only a ready or queued delivery can be scheduled');
+    }
+    const client = await this.database.connect();
+    try {
+      await client.query('BEGIN');
+      const updated = await client.query<DeliveryRow>(
+        "UPDATE publication_deliveries SET status = 'scheduled', scheduled_at = $2, last_error = NULL, next_retry_at = NULL, updated_at = now() WHERE id = $1 AND status IN ('ready','scheduled','queued') RETURNING id, distribution_id, provider, status, idempotency_key, retry_count, next_retry_at, external_post_id, permalink, last_error, published_at, created_at, updated_at",
+        [deliveryId, parsed.toISOString()],
+      );
+      if (!updated.rows[0]) throw new ConflictException('Delivery changed before it could be scheduled');
+      await client.query(
+        "INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ('publication.scheduled', 'publication_delivery', $1, $2::jsonb)",
+        [deliveryId, JSON.stringify({ scheduledAt: parsed.toISOString() })],
+      );
+      await client.query('COMMIT');
+      await this.refreshDistributionStatus(current.distribution_id);
+      return this.serializeDelivery(updated.rows[0]);
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async publishDeliveryNow(deliveryId: string) {
+    const current = await this.getDeliveryRow(deliveryId);
+    if (current.status === 'published') {
+      throw new ConflictException('This delivery has already been published');
+    }
+    if (!['ready', 'scheduled', 'queued', 'needs_reauth'].includes(current.status)) {
+      throw new ConflictException('This delivery cannot be published from its current state');
+    }
+    if (current.status === 'needs_reauth' && this.mode === 'live') {
+      const credentials = await this.social.getCredentials(current.provider);
+      if (!credentials.accessToken) throw new ConflictException('Reconnect the destination before publishing');
+    }
+    const client = await this.database.connect();
+    try {
+      await client.query('BEGIN');
+      const updated = await client.query<DeliveryRow>(
+        "UPDATE publication_deliveries SET status = 'queued', scheduled_at = NULL, last_error = NULL, next_retry_at = NULL, updated_at = now() WHERE id = $1 AND status IN ('ready','scheduled','queued','needs_reauth') RETURNING id, distribution_id, provider, status, idempotency_key, retry_count, next_retry_at, external_post_id, permalink, last_error, published_at, created_at, updated_at",
+        [deliveryId],
+      );
+      if (!updated.rows[0]) throw new ConflictException('Delivery changed before it could be queued');
+      await client.query(
+        "INSERT INTO job_outbox (event_type, aggregate_id, payload) VALUES ('publication.delivery', $1, $2::jsonb)",
+        [deliveryId, JSON.stringify({ deliveryId } satisfies OutboxPayload)],
+      );
+      await client.query(
+        "INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ('publication.publish_now', 'publication_delivery', $1, '{}'::jsonb)",
+        [deliveryId],
+      );
+      await client.query('COMMIT');
+      await this.refreshDistributionStatus(current.distribution_id);
+      return this.serializeDelivery(updated.rows[0]);
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async requeueDueSchedules(): Promise<void> {
+    const client = await this.database.connect();
+    try {
+      await client.query('BEGIN');
+      const selected = await client.query<{ id: string; distribution_id: string }>(
+        "SELECT id, distribution_id FROM publication_deliveries WHERE status = 'scheduled' AND scheduled_at IS NOT NULL AND scheduled_at <= now() ORDER BY scheduled_at LIMIT 25 FOR UPDATE SKIP LOCKED",
+      );
+      for (const row of selected.rows) {
+        await client.query(
+          "UPDATE publication_deliveries SET status = 'queued', scheduled_at = NULL, updated_at = now() WHERE id = $1 AND status = 'scheduled'",
+          [row.id],
+        );
+        await client.query(
+          "INSERT INTO job_outbox (event_type, aggregate_id, payload) VALUES ('publication.delivery', $1, $2::jsonb)",
+          [row.id, JSON.stringify({ deliveryId: row.id } satisfies OutboxPayload)],
+        );
+        await client.query(
+          "INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ('publication.queue_started', 'publication_delivery', $1, '{}'::jsonb)",
+          [row.id],
+        );
+      }
+      await client.query('COMMIT');
+      for (const row of selected.rows) await this.refreshDistributionStatus(row.distribution_id);
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async requeueDueRetries(): Promise<void> {
     if (this.dispatchLock) return;
     this.dispatchLock = true;

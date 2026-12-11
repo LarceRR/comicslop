@@ -5,6 +5,7 @@ import {
   Inject,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   UseGuards,
@@ -57,5 +58,26 @@ export class PublicationController {
   @Post('deliveries/:id/cancel')
   cancel(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.publication.cancelDelivery(id);
+  }
+
+  @Post('deliveries/:id/schedule')
+  schedule(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() body: { scheduledAt?: string },
+  ) {
+    return this.publication.scheduleDelivery(id, body.scheduledAt);
+  }
+
+  @Patch('deliveries/:id/schedule')
+  reschedule(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() body: { scheduledAt?: string },
+  ) {
+    return this.publication.scheduleDelivery(id, body.scheduledAt);
+  }
+
+  @Post('deliveries/:id/publish-now')
+  publishNow(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.publication.publishDeliveryNow(id);
   }
 }

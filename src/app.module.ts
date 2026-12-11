@@ -9,6 +9,7 @@ import { RedisModule } from './infrastructure/redis/redis.module';
 import { OwnerModule } from './owner/owner.module';
 import { OperationsModule } from './operations/operations.module';
 import { ProductionModule } from './production/production.module';
+import { CrmModule } from './crm/crm.module';
 
 @Module({
   imports: [
@@ -55,6 +56,7 @@ import { ProductionModule } from './production/production.module';
     OwnerModule,
     ProductionModule,
     OperationsModule,
+    CrmModule,
   ],
 })
 export class AppModule {}

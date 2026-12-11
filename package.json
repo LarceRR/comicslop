@@ -2,6 +2,9 @@
   "name": "comicslop",
   "version": "0.1.0",
   "private": true,
+  "workspaces": [
+    "apps/web"
+  ],
   "description": "Private, single-owner comic generation and publishing backend",
   "license": "UNLICENSED",
   "engines": {
@@ -9,6 +12,8 @@
     "npm": ">=10"
   },
   "scripts": {
+    "web:dev": "npm run dev --workspace=comicslop-web",
+    "web:build": "npm run build --workspace=comicslop-web",
     "build": "nest build",
     "start": "node dist/main.js",
     "start:dev": "nest start --watch",

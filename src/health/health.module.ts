@@ -16,5 +16,6 @@ import { HealthService } from './health.service';
         new HealthService(database, redis),
     },
   ],
+  exports: [HealthService],
 })
 export class HealthModule {}
