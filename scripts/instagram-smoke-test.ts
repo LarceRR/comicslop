@@ -285,7 +285,7 @@ async function main(): Promise<void> {
     }
     renderProgress(30, 'All five public R2 JPEG URLs verified');
 
-    const distribution = await publication.createForContent(contentId);
+    const distribution = await publication.createForContent(contentId, { enqueue: false });
     distributionCreated = true;
     const instagramDelivery = (distribution.deliveries as DeliverySummary[])
       .find((delivery) => delivery.provider === 'instagram');
