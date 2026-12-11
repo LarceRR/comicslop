@@ -41,7 +41,12 @@ interface DeliverySummary {
 
 function safeErrorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : 'Unexpected smoke-test failure';
-  return message
+  const cause = error instanceof Error ? error.cause : undefined;
+  const causeCode = cause instanceof Error && 'code' in cause ? cause.code : undefined;
+  const suffix = typeof causeCode === 'string' && /^[A-Z0-9_]{1,40}$/.test(causeCode)
+    ? ' (' + causeCode + ')'
+    : '';
+  return (message + suffix)
     .replace(/access_token=[^&\s]+/gi, 'access_token=[REDACTED]')
     .replace(/Bearer\s+\S+/gi, 'Bearer [REDACTED]')
     .slice(0, 500);
@@ -199,7 +204,14 @@ async function main(): Promise<void> {
       console.log('Uploaded test slide ' + String(position + 1) + '/' + String(SLIDE_COUNT));
     }
 
-    const publicationSlides = await media.getPublicationSlides(contentId);
+    console.log('Reading uploaded images and preparing R2 URLs...');
+    let publicationSlides: Awaited<ReturnType<MediaService['getPublicationSlides']>>;
+    try {
+      publicationSlides = await media.getPublicationSlides(contentId);
+    } catch (error) {
+      throw new Error('R2 asset read or presigned URL creation failed: ' + safeErrorMessage(error));
+    }
+    console.log('PASS R2: loaded ' + String(publicationSlides.length) + ' uploaded images');
     if (publicationSlides.length !== SLIDE_COUNT) {
       throw new Error('R2 preflight expected exactly five publication images');
     }
@@ -207,12 +219,23 @@ async function main(): Promise<void> {
       if (slide.mimeType !== 'image/jpeg' || !slide.publicUrl.startsWith('https://')) {
         throw new Error('R2 preflight found a slide without JPEG format and an HTTPS URL');
       }
-      const response = await fetch(slide.publicUrl, { signal: AbortSignal.timeout(20_000) });
+      let response: Response;
+      try {
+        response = await fetch(slide.publicUrl, { signal: AbortSignal.timeout(20_000) });
+      } catch (error) {
+        throw new Error(
+          'R2 public HTTPS fetch failed for slide ' + String(slide.position + 1) + ': ' + safeErrorMessage(error),
+        );
+      }
       if (!response.ok) {
-        throw new Error('R2 public media URL returned HTTP ' + String(response.status));
+        throw new Error('R2 public media URL returned HTTP ' + String(response.status) +
+          ' for slide ' + String(slide.position + 1));
       }
       const bytes = await response.arrayBuffer();
-      if (bytes.byteLength < 100) throw new Error('R2 public media URL returned an empty image');
+      if (bytes.byteLength < 100) {
+        throw new Error('R2 public media URL returned an empty image for slide ' + String(slide.position + 1));
+      }
+      console.log('Verified public R2 slide ' + String(slide.position + 1) + '/' + String(SLIDE_COUNT));
     }
     console.log('PASS R2: all five public HTTPS JPEG URLs are readable');
 
