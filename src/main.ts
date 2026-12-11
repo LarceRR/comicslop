@@ -11,7 +11,7 @@ async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, { bufferLogs: true, bodyParser: false });
   app.use(json({ limit: '25mb' }));
   const config = app.get(ConfigService);
-  const apiPath = '/' + config.getOrThrow<string>('API_PREFIX').replace(/^\\/+|\\/+$/g, '');
+  const apiPath = '/' + config.getOrThrow<string>('API_PREFIX').split('/').filter(Boolean).join('/');
   const webRoot = join(__dirname, '../public');
   if (existsSync(webRoot)) {
     const staticFiles = serveStatic(webRoot, { index: false, fallthrough: true });
