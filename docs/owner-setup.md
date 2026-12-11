@@ -65,13 +65,15 @@ GET /api/v1/production/schedule returns the current timezone, active days, time 
 
 ## 7. First safe test
 
-1. Keep SOCIAL_PROVIDER_MODE=mock. Generation uses the real Replicate models and consumes Replicate credits.
-2. Confirm REPLICATE_API_TOKEN is set, then log in and create one generation with a unique Idempotency-Key.
-3. Inspect the run until it is ready; verify ordered slides and QA diagnostics.
-4. Inspect the distribution and both mock deliveries.
-5. Only after owner OAuth and media URL checks, switch SOCIAL_PROVIDER_MODE=live and publish to dedicated test destinations.
+The Instagram smoke test does not call Replicate and does not create a generation run.
 
-Never use a production destination for initial testing. Verify the external post manually before treating the integration as live-ready.
+1. Keep the API running with the same .env values used by the CLI. Set SOCIAL_PROVIDER_MODE=live and MEDIA_DRIVER=r2, then restart the API so its publication worker also uses live mode.
+2. Run `npm run instagram:smoke`. This validates the stored token against the connected @comicslop account and updates last_validated_at. It does not upload media or publish a post.
+3. To explicitly publish the test carousel, run `npm run instagram:smoke -- --confirm-publish`. The script creates five static 1080x1350 JPEGs, uploads them to R2, verifies all five public HTTPS URLs, then publishes one five-image carousel to the expected @comicslop account.
+4. The script refuses to publish if another social destination is connected. Replicate is not called. The resulting technical post is public and must be deleted manually from Instagram when finished.
+5. Inspect the distribution and delivery status in GET /api/v1/publications/distributions after restarting the API if needed.
+
+Only after the live smoke test succeeds should you spend Replicate credits on a real comic generation. Verify the external post manually before treating the integration as live-ready.
 ## 8. Encryption-key rotation
 
 Rotate only during a maintenance window with the API and workers stopped. Take a verified PostgreSQL backup first. Set DATABASE_URL, TOKEN_ENCRYPTION_KEY_OLD (the currently active key) and TOKEN_ENCRYPTION_KEY_NEW (a newly generated base64 32-byte key) in the process environment, then run:
