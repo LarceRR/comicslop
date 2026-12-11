@@ -36,13 +36,22 @@ OAuth callback must use the exact VK_REDIRECT_URI registered in the app. Start t
 
 ## 4. Instagram destination
 
-Use an Instagram professional account (Business or Creator) and Meta's Instagram Login product. Set META_APP_ID, META_APP_SECRET, INSTAGRAM_REDIRECT_URI and META_GRAPH_API_VERSION. Register the exact redirect URI in the Meta app.
+Use a professional Instagram Business or Creator account and Meta's **Instagram API with Unified Login** scenario. Add the professional Instagram account to the Business Portfolio used by the Meta app. Set the following values in the local environment:
 
-The implemented Instagram Login scope set is instagram_business_basic and instagram_business_content_publish. Connect via POST /api/v1/connections/instagram/oauth/start while logged in as owner. The flow exchanges the short-lived token for a long-lived token and stores the token encrypted. The refresh path updates expiry from the provider response and moves the connection to needs_reauth if refresh is rejected.
+- `META_APP_ID`: Meta app ID.
+- `META_APP_SECRET`: Meta app secret. Keep it server-side only.
+- `META_LOGIN_CONFIG_ID`: numeric Configuration ID created by the Instagram API with Unified Login setup.
+- `INSTAGRAM_REDIRECT_URI`: exact HTTPS callback registered in Meta. The local callback route is `/api/v1/connections/instagram/oauth/callback`.
 
-Instagram image publishing requires public HTTPS media URLs and JPEG image assets. Ensure MEDIA_PUBLIC_BASE_URL resolves publicly and that the configured object store/CDN returns each object without requiring owner cookies. The adapter creates child containers, waits for processing, creates the carousel container and publishes it. The adapter currently validates a maximum of 10 images and the documented 4:5–1.91:1 aspect ratio range; re-check current Meta documentation and app permissions before live rollout.
+The OAuth URL uses Facebook Login for Business at `https://www.facebook.com/dialog/oauth`, with `client_id`, `config_id`, `redirect_uri`, `response_type=code` and a server-generated single-use `state`. The app exchanges the returned code server-side through `https://graph.facebook.com/{version}/oauth/access_token`. The resulting Business Integration System User token is encrypted before it is stored.
 
-Meta app mode, app roles, account eligibility and permission review requirements depend on the app's use case and account. This is a private owner integration, not third-party creator onboarding. Confirm the current dashboard requirements before assuming the app is eligible to publish. Automated CI uses deterministic test-only generation fixtures and social-adapter doubles; it does not prove the configured Replicate or social accounts can complete live requests.
+With Unified Login, `/me` identifies the Business Integration System User, not the Instagram account. The connection flow therefore reads `/me?fields=id,client_business_id`, then `/{system-user-id}/assigned_instagram_accounts` and stores the assigned Instagram account ID and username. The current Comicslop installation is single-owner and expects exactly one Instagram account in this configuration.
+
+The configuration shown in Meta is set to a non-expiring System User Access Token. When Meta returns an expiry, Comicslop records it and requires reconnection when it expires; it does not try the old Instagram Login refresh endpoint. Keep the system-user token and Meta app secret private. Never paste either into chat or commit them.
+
+Instagram publishing uses the same Business Integration System User token against `graph.facebook.com`. It creates child media containers, waits for processing, creates the carousel container and publishes it. The adapter validates JPEG assets, public HTTPS media URLs, a maximum of 10 images and the documented 4:5–1.91:1 aspect ratio range. R2 presigned GET URLs may be used, provided Meta can fetch each URL without authentication.
+
+The current Meta app may still be in Development Mode. Complete live publishing tests using an account assigned to the app and the appropriate business asset. Additional app review and Advanced Access requirements may apply before using the integration outside app roles or test assets. Automated CI uses deterministic adapter doubles; it does not prove that the configured Meta business assets can complete a live publication.
 
 ## 5. Media storage
 
