@@ -730,9 +730,19 @@ export class ProductionService {
     await this.audit(this.database, 'generation.updated', runId, { stage, status: 'started' });
     try {
       const output = await operation();
+      const execution = await this.database.query<{ model: string | null }>(
+        'SELECT model FROM prompt_executions WHERE generation_run_id = $1 AND result_reference = $2 ORDER BY created_at DESC LIMIT 1',
+        [runId, runId + ':' + stage],
+      );
+      const configuredModel = provider === 'replicate'
+        ? stage.startsWith('image_generation_')
+          ? this.config.get<string>('REPLICATE_IMAGE_MODEL', 'kwaivgi/kling-v4-image')
+          : this.config.get<string>('REPLICATE_TEXT_MODEL', 'ibm-granite/granite-3.1-8b-instruct')
+        : null;
+      const model = execution.rows[0]?.model ?? configuredModel;
       await this.database.query(
-        "UPDATE generation_stage_runs SET status = 'completed', output_metadata = $2::jsonb, finished_at = now() WHERE id = $1",
-        [stageId, JSON.stringify(this.stageOutput(output))],
+        "UPDATE generation_stage_runs SET status = 'completed', model = $2, output_metadata = $3::jsonb, finished_at = now() WHERE id = $1",
+        [stageId, model, JSON.stringify(this.stageOutput(output))],
       );
       await this.audit(this.database, 'generation.updated', runId, { stage, status: 'completed', output: this.stageOutput(output) });
       return output;

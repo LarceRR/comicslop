@@ -95,18 +95,21 @@ export class ProductionQueueRuntime implements OnModuleInit, OnModuleDestroy {
     try {
       client = await this.database.connect();
       await client.query('BEGIN');
-      const stale = await client.query<{ id: string }>(
-        "SELECT id FROM generation_runs WHERE status = 'running' AND updated_at < now() - interval '60 minutes' ORDER BY updated_at LIMIT 25 FOR UPDATE SKIP LOCKED",
+      const stale = await client.query<{ id: string; pause_requested: boolean }>(
+        "SELECT id, pause_requested FROM generation_runs WHERE status = 'running' AND updated_at < now() - interval '60 minutes' ORDER BY updated_at LIMIT 25 FOR UPDATE SKIP LOCKED",
       );
       for (const row of stale.rows) {
+        const recoveredStatus = row.pause_requested ? 'paused' : 'queued';
         await client.query(
-          "UPDATE generation_runs SET status = 'queued', error_message = 'Recovered after worker interruption; continuing the same generation run.', updated_at = now() WHERE id = $1 AND status = 'running'",
-          [row.id],
+          "UPDATE generation_runs SET status = $2, pause_requested = false, pause_reason = CASE WHEN $2 = 'paused' THEN 'user' ELSE 'worker_recovery' END, error_message = 'Recovered after worker interruption; continuing the same generation run.', updated_at = now() WHERE id = $1 AND status = 'running'",
+          [row.id, recoveredStatus],
         );
-        await client.query(
-          "INSERT INTO job_outbox (event_type, aggregate_id, payload) VALUES ('generation.run', $1, $2::jsonb)",
-          [row.id, JSON.stringify({ runId: row.id })],
-        );
+        if (!row.pause_requested) {
+          await client.query(
+            "INSERT INTO job_outbox (event_type, aggregate_id, payload) VALUES ('generation.run', $1, $2::jsonb)",
+            [row.id, JSON.stringify({ runId: row.id })],
+          );
+        }
         await client.query(
           "INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ('generation.recovered', 'generation_run', $1, $2::jsonb)",
           [row.id, JSON.stringify({ reason: 'stale_running_worker' })],

@@ -217,7 +217,16 @@ export function ProductionPage() {
             </Card>}
 
             {stages.length > 0 && <Card title="История выполнения" style={{ marginTop: 14 }}>
-              <Timeline items={stages.map((stage) => ({ color: stage.status === 'completed' ? 'green' : stage.status === 'failed' ? 'red' : 'blue', children: <div><Space wrap><Typography.Text strong>{text(stage.stage)}</Typography.Text><Tag color={color(String(stage.status))}>{text(stage.status)}</Tag><Typography.Text type="secondary">Попытка {String(stage.attempt ?? 1)} · {text(stage.provider, 'internal')}</Typography.Text></Space><Typography.Paragraph type="secondary" style={{ margin: '4px 0' }}>{date(stage.started_at)} {stage.finished_at ? '— ' + date(stage.finished_at) : '— выполняется'}</Typography.Paragraph>{stage.error_message && <Typography.Text type="danger">{String(stage.error_message)}</Typography.Text>}</div> }))}/>
+              <Timeline items={stages.map((stage) => ({ color: stage.status === 'completed' ? 'green' : stage.status === 'failed' ? 'red' : 'blue', children: <div><Space wrap><Typography.Text strong>{text(stage.stage)}</Typography.Text><Tag color={color(String(stage.status))}>{text(stage.status)}</Tag><Typography.Text type="secondary">Попытка {String(stage.attempt ?? 1)} · {text(stage.provider, 'internal')}</Typography.Text></Space><Typography.Paragraph type="secondary" style={{ margin: '4px 0' }}>{date(stage.started_at)} {stage.finished_at ? '— ' + date(stage.finished_at) : '— выполняется'}</Typography.Paragraph>
+                  {stage.model && <Typography.Text type="secondary">Модель: {String(stage.model)}</Typography.Text>}
+                  {stage.error_message && <Typography.Text type="danger">{String(stage.error_message)}</Typography.Text>}
+                  {(stage.input_metadata || stage.output_metadata) && <details style={{ marginTop: 6 }}>
+                    <summary style={{ cursor: 'pointer', color: '#b8bec8' }}>Входные данные и результат этапа</summary>
+                    <Typography.Text strong>Передано модели / этапу</Typography.Text>
+                    <JsonView value={stage.input_metadata ?? {}}/>
+                    <Typography.Text strong>Краткий результат</Typography.Text>
+                    <JsonView value={stage.output_metadata ?? {}}/>
+                  </details>}</div> }))}/>
             </Card>}
 
             {ready && <Card title="Готовая карусель" extra={<Tag color="success">Готова к проверке</Tag>} style={{ marginTop: 14 }}>
