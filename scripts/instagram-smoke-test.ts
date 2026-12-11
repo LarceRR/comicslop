@@ -189,6 +189,7 @@ async function main(): Promise<void> {
     renderProgress(5, 'Instagram account validated');
 
     if (!process.argv.includes('--confirm-publish')) {
+      finishProgress();
       console.log('Preflight only: no media uploaded and no post published.');
       console.log('To publish the five-slide test carousel, run: npm run instagram:smoke -- --confirm-publish');
       return;
