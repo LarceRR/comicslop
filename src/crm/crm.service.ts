@@ -221,6 +221,21 @@ export class CrmService {
   }
 
   async promptPatch(id: string, body: Record<string, unknown>) {
+    if ('name' in body && (typeof body.name !== 'string' || !body.name.trim() || body.name.length > 120)) {
+      throw new BadRequestException('name must contain between 1 and 120 characters');
+    }
+    if ('description' in body && (typeof body.description !== 'string' || body.description.length > 2000)) {
+      throw new BadRequestException('description must be a string no longer than 2000 characters');
+    }
+    if ('category' in body && (typeof body.category !== 'string' || !body.category.trim() || body.category.length > 100)) {
+      throw new BadRequestException('category must contain between 1 and 100 characters');
+    }
+    if ('model' in body && body.model !== null && (typeof body.model !== 'string' || body.model.length > 200)) {
+      throw new BadRequestException('model must be null or a string no longer than 200 characters');
+    }
+    if ('status' in body && !['draft', 'active', 'archived'].includes(String(body.status))) {
+      throw new BadRequestException('status must be draft, active or archived');
+    }
     const client = await this.database.connect();
     try {
       await client.query('BEGIN');

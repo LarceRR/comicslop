@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle, Archive, ArrowDownToLine, ArrowLeft, ArrowRight, Check, ChevronDown,
   Clock3, Copy, ExternalLink, Eye, FileClock, Image as ImageIcon, LoaderCircle,
-  Pencil, Play, Plus, RefreshCw, RotateCcw, Save, Send, Trash2, X,
+  Grid2X2, List, Pencil, Play, Plus, RefreshCw, RotateCcw, Save, Send, Trash2, X,
 } from 'lucide-react';
 import { ApiError, api } from './api';
 
@@ -132,6 +132,8 @@ export function ContentPage() {
   const [title, setTitle] = useState('');
   const [caption, setCaption] = useState('');
   const [storyText, setStoryText] = useState('');
+  const [storyJsonError, setStoryJsonError] = useState('');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const queryClient = useQueryClient();
   const content = useQuery({
     queryKey: ['content', status, search],
@@ -173,16 +175,24 @@ export function ContentPage() {
   const statuses = ['all', 'draft', 'ready', 'publishing', 'published', 'failed', 'archived'];
   const save = () => {
     let story: unknown;
-    try { story = JSON.parse(storyText); } catch { update.reset(); return; }
+    try { story = JSON.parse(storyText); setStoryJsonError(''); } catch { setStoryJsonError('Story must be valid JSON. Check commas, quotes and brackets before saving.'); return; }
     update.mutate({ title, caption, story });
   };
   return <>
     <PageHeader title="Content" description="Production library, previews and content revisions"/>
-    <div className="filter-bar"><div className="tabs">{statuses.map((tab) => <button className={status === tab ? 'selected' : ''} onClick={() => setStatus(tab)} key={tab}>{tab}</button>)}</div>
+    <div className="filter-bar content-filter-bar"><div className="tabs">{statuses.map((tab) => <button className={status === tab ? 'selected' : ''} onClick={() => setStatus(tab)} key={tab}>{tab}</button>)}</div>
       <input className="text-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search title or caption"/>
+      <div className="view-toggle" aria-label="Content view">
+        <button className={viewMode === 'grid' ? 'selected' : ''} onClick={() => setViewMode('grid')} aria-label="Grid view" title="Grid view"><Grid2X2 size={15}/></button>
+        <button className={viewMode === 'list' ? 'selected' : ''} onClick={() => setViewMode('list')} aria-label="List view" title="List view"><List size={15}/></button>
+      </div>
     </div>
     {content.isLoading ? <LoadingState rows={3}/> : content.isError ? <ErrorState error={content.error} onRetry={() => void content.refetch()}/> :
-      items.length ? <div className="card-grid">{items.map((item) => <article className="content-card" key={String(item.id)}>
+      items.length ? (viewMode === 'list' ? <div className="data-table content-list-view"><table><thead><tr><th>Title</th><th>Status</th><th>Slides</th><th>Updated</th><th>Actions</th></tr></thead><tbody>{items.map((item) => <tr key={String(item.id)}>
+        <td><div className="content-list-title">{item.cover_asset_id ? <img src={'/api/v1/media/assets/' + String(item.cover_asset_id)} alt="" loading="lazy"/> : <ImageIcon size={17}/>}<div><strong>{str(item.title, 'Untitled')}</strong><small>{str(item.caption, 'No caption')}</small></div></div></td>
+        <td><StatusBadge status={str(item.status)}/></td><td>{num(item.slide_count)}</td><td>{formatDate(item.updated_at ?? item.created_at)}</td>
+        <td><div className="table-actions"><button className="icon-button" title="Open" onClick={() => setSelectedId(String(item.id))}><Eye size={15}/></button><button className="icon-button" title="Duplicate" disabled={duplicate.isPending} onClick={() => duplicate.mutate(String(item.id))}><Copy size={15}/></button><button className="icon-button" title="Archive" onClick={() => setConfirmId(String(item.id))}><Archive size={15}/></button></div></td>
+      </tr>)}</tbody></table></div> : <div className="card-grid">{items.map((item) => <article className="content-card" key={String(item.id)}>
         <button className="content-cover content-cover-button" onClick={() => setSelectedId(String(item.id))} aria-label={'Open ' + str(item.title)}>
           {item.cover_asset_id ? <img src={'/api/v1/media/assets/' + String(item.cover_asset_id)} alt={str(item.title)} loading="lazy"/> : <ImageIcon size={28}/>}
           <span>{num(item.slide_count)} slides · {str(item.status)}</span>
@@ -194,7 +204,7 @@ export function ContentPage() {
             <button className="danger-button" onClick={() => setConfirmId(String(item.id))}><Archive size={14}/>Archive</button>
           </div>
         </div>
-      </article>)}</div> : <EmptyState title="No content found" description="Generated and imported materials will appear here."/>}
+      </article>)}</div>) : <EmptyState title="No content found" description="Generated and imported materials will appear here."/>}
     <MutationError error={archive.error || duplicate.error}/>
     {confirmId && <ConfirmInline title="Archive this material?" description="It will leave the active content library. The underlying media and publication history are preserved." onCancel={() => setConfirmId('')} onConfirm={() => archive.mutate(confirmId)} busy={archive.isPending}/>}
     {selectedId && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedId(''); }}>
@@ -209,6 +219,7 @@ export function ContentPage() {
             <label>Caption<textarea className="text-input" value={caption} onChange={(e) => setCaption(e.target.value)}/></label>
             <label className="full-span">Story JSON<textarea className="text-input code-editor" value={storyText} onChange={(e) => setStoryText(e.target.value)}/></label>
           </div>
+          {storyJsonError && <div className="inline-error"><AlertTriangle size={15}/>{storyJsonError}</div>}
           <MutationError error={update.error}/>
           <div className="detail-actions"><button className="secondary-button" onClick={() => setSelectedId('')}>Close</button><button className="primary-button" disabled={update.isPending} onClick={save}><Save size={15}/>{update.isPending ? 'Saving…' : 'Save changes'}</button></div>
           <div className="detail-subsection"><h3>Delivery status</h3>{list(detail.data.deliveries).length ? list(detail.data.deliveries).map((delivery) => <div className="compact-row" key={String(delivery.id)}><strong>{str(delivery.provider)}</strong><StatusBadge status={str(delivery.status)}/><span>{formatDate(delivery.published_at)}</span></div>) : <span className="muted-caption">No publication deliveries yet.</span>}</div>
