@@ -6,6 +6,8 @@ import {
   Clock3, Copy, ExternalLink, Eye, FileClock, Image as ImageIcon, LoaderCircle,
   ArrowDown, ArrowUp, Grid2X2, List, Pencil, Play, Plus, RefreshCw, RotateCcw, Save, Send, Trash2, Upload, X,
 } from 'lucide-react';
+import { Alert, Badge, Button, Card, Descriptions, Popconfirm, Skeleton, Space, Spin, Tag, Typography } from 'antd';
+import { SiInstagram, SiVk } from '@icons-pack/react-simple-icons';
 import { ApiError, api } from './api';
 
 type Json = Record<string, unknown>;
@@ -674,78 +676,69 @@ export function ConnectionsPage() {
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['connections'] }),
   });
 
+  const providers = [
+    { key: 'instagram', name: 'Instagram', description: 'Instagram professional account', Icon: SiInstagram, color: '#E4405F' },
+    { key: 'vk', name: 'VK', description: 'VK community', Icon: SiVk, color: '#0077FF' },
+  ];
+
   return <>
     <PageHeader title="Connections" description="Manage the channels that receive your comics."/>
-    {oauthMessage && <div className={oauthMessage.type === 'success' ? 'inline-success' : 'inline-error'} role="status">{oauthMessage.text}</div>}
-    <MutationError error={connect.error || disconnect.error || refreshPermissions.error}/>
-    {connections.isLoading ? <LoadingState rows={2}/> : connections.isError ? <ErrorState error={connections.error} onRetry={() => void connections.refetch()}/> : <>
-      <section className="connections-list" aria-label="Social publishing connections">
-        {['instagram', 'vk'].map((provider) => {
-          const connection = connections.data?.find((item) => item.provider === provider);
-          const scopes = Array.isArray(connection?.scopes)
-            ? connection.scopes.filter((scope): scope is string => typeof scope === 'string')
-            : [];
-          const connected = Boolean(connection);
-          return <article className={'connection-card ' + (connected ? 'is-connected' : 'is-disconnected')} key={provider}>
-            <header className="connection-card-header">
-              <div className="connection-identity">
-                <div className="platform-icon" aria-hidden="true">{provider === 'instagram' ? 'IG' : 'VK'}</div>
-                <div className="connection-identity-copy">
-                  <h2>{provider === 'instagram' ? 'Instagram' : 'VK'}</h2>
-                  <p>{connected ? str(connection?.displayName) : 'Connect a destination to publish your comics here.'}</p>
+    {oauthMessage && <Alert showIcon type={oauthMessage.type} message={oauthMessage.text} closable onClose={() => setOauthMessage(null)} style={{ marginBottom: 16 }}/ >}
+    {(connect.error || disconnect.error || refreshPermissions.error) && <Alert showIcon type="error" message="Action failed" description={(connect.error || disconnect.error || refreshPermissions.error) instanceof Error ? (connect.error || disconnect.error || refreshPermissions.error as Error).message : 'Unexpected error'} style={{ marginBottom: 16 }}/ >}
+
+    {connections.isLoading ? <Card><Skeleton active paragraph={{ rows: 4 }}/></Card> : connections.isError ? <Alert showIcon type="error" message="Unable to load connections" description={connections.error instanceof Error ? connections.error.message : 'Unexpected API error'} action={<Button size="small" onClick={() => void connections.refetch()}>Try again</Button>}/> : <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+      {providers.map(({ key, name, description, Icon, color }) => {
+        const connection = connections.data?.find((item) => item.provider === key);
+        const scopes = Array.isArray(connection?.scopes)
+          ? connection.scopes.filter((scope): scope is string => typeof scope === 'string')
+          : [];
+        const connected = Boolean(connection);
+        const status = str(connection?.status, 'disconnected');
+        const isRefreshing = key === 'instagram' && refreshPermissions.isPending;
+        return <Card key={key} className="antd-connection-card" styles={{ body: { padding: 24 } }}>
+          <Space direction="vertical" size={20} style={{ display: 'flex' }}>
+            <Space align="center" size={14} style={{ width: '100%', justifyContent: 'space-between' }}>
+              <Space align="center" size={14} style={{ minWidth: 0 }}>
+                <div className="antd-provider-logo" style={{ color }}><Icon size={28} title={name}/></div>
+                <div style={{ minWidth: 0 }}>
+                  <Typography.Title level={4} style={{ margin: 0 }}>{name}</Typography.Title>
+                  <Typography.Text type="secondary">{connected ? str(connection?.displayName) : description}</Typography.Text>
                 </div>
-              </div>
-              <StatusBadge status={str(connection?.status, 'disconnected')}/>
-            </header>
+              </Space>
+              <Badge status={connected ? (statusTone(status) === 'error' ? 'error' : statusTone(status) === 'warning' ? 'warning' : 'success') : 'default'} text={connected ? status.replaceAll('_', ' ') : 'Not connected'}/>
+            </Space>
 
             {connected ? <>
-              <dl className="connection-metadata">
-                <div className="connection-meta-item connection-id-item">
-                  <dt>Account ID</dt>
-                  <dd>{str(connection?.externalId, 'Not available')}</dd>
-                </div>
-                <div className="connection-meta-item">
-                  <dt>Connected</dt>
-                  <dd>{formatDate(connection?.connectedAt)}</dd>
-                </div>
-                <div className="connection-meta-item">
-                  <dt>Token expires</dt>
-                  <dd>{connection?.tokenExpiresAt ? formatDate(connection.tokenExpiresAt) : 'No expiry reported'}</dd>
-                </div>
-                <div className="connection-meta-item">
-                  <dt>Last checked</dt>
-                  <dd>{formatDate(connection?.lastValidatedAt)}</dd>
-                </div>
-              </dl>
+              <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 4 }} layout="vertical" items={[
+                { key: 'id', label: 'Account ID', children: <Typography.Text copyable={{ text: str(connection?.externalId, '') }}>{str(connection?.externalId)}</Typography.Text> },
+                { key: 'connected', label: 'Connected', children: formatDate(connection?.connectedAt) },
+                { key: 'expires', label: 'Token expires', children: connection?.tokenExpiresAt ? formatDate(connection.tokenExpiresAt) : 'No expiry reported' },
+                { key: 'checked', label: 'Last checked', children: formatDate(connection?.lastValidatedAt) },
+              ]}/>
+              <Divider style={{ margin: '0' }}/>
+              <Space direction="vertical" size={10} style={{ display: 'flex' }}>
+                <Space align="center" wrap>
+                  <Typography.Text strong>Granted permissions</Typography.Text>
+                  <Tag>{scopes.length} {scopes.length === 1 ? 'permission' : 'permissions'}</Tag>
+                </Space>
+                {scopes.length ? <Space wrap size={[8, 8]}>
+                  {scopes.map((scope) => <Tag key={scope} title={scope} className="antd-permission-tag">{displayPermission(scope)}</Tag>)}
+                </Space> : <Alert type="warning" showIcon message="Meta did not return this token’s permissions" description="Use Refresh permissions to check the saved token again."/>}
+              </Space>
+            </> : <Typography.Paragraph type="secondary" style={{ margin: 0 }}>{key === 'instagram' ? 'Connect an Instagram professional account to publish comics and read post insights.' : 'Connect a VK community to make it available as a publishing destination.'}</Typography.Paragraph>}
 
-              <section className="connection-permissions" aria-label="Granted permissions">
-                <div className="permission-heading">
-                  <h3>Granted permissions</h3>
-                  <span>{scopes.length} {scopes.length === 1 ? 'permission' : 'permissions'}</span>
-                </div>
-                {scopes.length ? <div className="permission-chips">
-                  {scopes.map((scope) => <span className="permission-chip" title={scope} key={scope}>{displayPermission(scope)}</span>)}
-                </div> : <p className="permission-empty">Meta did not return this token’s permissions. Use “Refresh permissions” to check again.</p>}
-              </section>
-            </> : <p className="connection-empty-copy">Connect your {provider === 'instagram' ? 'Instagram professional account' : 'VK community'} to make it available as a publishing destination.</p>}
-
-            <footer className="connection-footer">
-              <div className="connection-footer-note">{connected ? 'Credentials are stored securely.' : 'You can connect this channel at any time.'}</div>
-              <div className="connection-actions">
-                <button className="primary-button" disabled={connect.isPending} onClick={() => connect.mutate({ provider, replace: connected })}>
-                  {connected ? 'Reconnect account' : 'Connect account'}
-                </button>
-                {provider === 'instagram' && connected && <button className="secondary-button" disabled={refreshPermissions.isPending} onClick={() => refreshPermissions.mutate()}>
-                  <RefreshCw size={14}/>{refreshPermissions.isPending ? 'Checking…' : 'Refresh permissions'}
-                </button>}
-                {connected && <button className="connection-disconnect" disabled={disconnect.isPending} onClick={() => setConfirmDisconnect(provider)}>Disconnect</button>}
-              </div>
-            </footer>
-            {confirmDisconnect === provider && <ConfirmInline title={'Disconnect ' + provider + '?'} description="This removes the stored credentials and may leave pending deliveries unable to publish until reconnected." onCancel={() => setConfirmDisconnect('')} onConfirm={() => { disconnect.mutate(provider); setConfirmDisconnect(''); }} busy={disconnect.isPending} confirmLabel="Disconnect"/>}
-          </article>;
-        })}
-      </section>
-    </>}
+            <Divider style={{ margin: '0' }}/>
+            <Space wrap size={8}>
+              <Button type="primary" loading={connect.isPending} onClick={() => connect.mutate({ provider: key, replace: connected })}>{connected ? 'Reconnect account' : 'Connect account'}</Button>
+              {key === 'instagram' && connected && <Button loading={isRefreshing} onClick={() => refreshPermissions.mutate()}>Refresh permissions</Button>}
+              {connected && <Popconfirm title={'Disconnect ' + name + '?'} description="Stored credentials will be removed. Pending deliveries may need the account to be reconnected." okText="Disconnect" cancelText="Keep account" okButtonProps={{ danger: true, loading: disconnect.isPending }} onConfirm={() => disconnect.mutate(key)}>
+                <Button danger type="text" loading={disconnect.isPending && confirmDisconnect === key} onClick={() => setConfirmDisconnect(key)}>Disconnect</Button>
+              </Popconfirm>}
+            </Space>
+          </Space>
+        </Card>;
+      })}
+    </Space>}
   </>;
 }
 

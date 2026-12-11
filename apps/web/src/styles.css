@@ -396,3 +396,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 @media(max-width:900px){.connection-card{padding:18px}.connection-metadata{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:14px}}
 @media(max-width:540px){.connection-card{gap:15px;padding:15px}.connection-card-header{gap:10px}.connection-identity{gap:10px}.connection-identity .platform-icon{width:40px;height:40px;flex-basis:40px}.connection-card-header>.status-badge{font-size:9px}.connection-metadata{grid-template-columns:1fr 1fr;gap:13px 10px}.connection-id-item{grid-column:1/-1}.connection-id-item dd{white-space:normal;overflow-wrap:anywhere}.connection-footer{align-items:flex-start;flex-direction:column}.connection-actions{width:100%;justify-content:flex-start}.connection-actions button{flex:1 1 auto}.connection-disconnect{flex:0 0 auto!important}}
 @media(max-width:360px){.connection-metadata{grid-template-columns:1fr}.connection-id-item{grid-column:auto}.connection-actions{flex-direction:column;align-items:stretch}.connection-actions button{width:100%}.connection-disconnect{width:auto!important}}
+
+/* Ant Design provider-level visual integration */
+.antd-connection-card{background:var(--surface);border-color:var(--border)}
+.antd-connection-card .ant-card-body{min-width:0}
+.antd-provider-logo{width:48px;height:48px;flex:0 0 48px;display:grid;place-items:center;border:1px solid var(--border);border-radius:10px;background:#101317}
+.antd-permission-tag{margin-inline-end:0;padding:4px 9px;line-height:1.55}
+.antd-connection-card .ant-descriptions .ant-descriptions-item-label{font-size:11px}
+.antd-connection-card .ant-descriptions .ant-descriptions-item-content{font-size:13px;overflow-wrap:anywhere}
+.antd-connection-card .ant-btn{font-weight:550}
+@media(max-width:540px){.antd-connection-card .ant-card-body{padding:16px!important}.antd-connection-card .ant-space{max-width:100%}.antd-connection-card .ant-badge-status-text{font-size:11px}}
