@@ -6,7 +6,7 @@ import {
   Clock3, Copy, ExternalLink, Eye, FileClock, Image as ImageIcon, LoaderCircle,
   ArrowDown, ArrowUp, Grid2X2, List, Pencil, Play, Plus, RefreshCw, RotateCcw, Save, Send, Trash2, Upload, X,
 } from 'lucide-react';
-import { Alert, Badge, Button, Card, Descriptions, Popconfirm, Skeleton, Space, Spin, Tag, Typography } from 'antd';
+import { Alert, Badge, Button, Card, Descriptions, Popconfirm, Skeleton, Space, Tag, Typography } from 'antd';
 import { SiInstagram, SiVk } from '@icons-pack/react-simple-icons';
 import { ApiError, api } from './api';
 
@@ -675,6 +675,7 @@ export function ConnectionsPage() {
     mutationFn: () => api<Json>('/api/v1/connections/instagram/permissions/refresh', { method: 'POST' }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['connections'] }),
   });
+  const actionError = connect.error ?? disconnect.error ?? refreshPermissions.error;
 
   const providers = [
     { key: 'instagram', name: 'Instagram', description: 'Instagram professional account', Icon: SiInstagram, color: '#E4405F' },
@@ -684,7 +685,7 @@ export function ConnectionsPage() {
   return <>
     <PageHeader title="Connections" description="Manage the channels that receive your comics."/>
     {oauthMessage && <Alert showIcon type={oauthMessage.type} message={oauthMessage.text} closable onClose={() => setOauthMessage(null)} style={{ marginBottom: 16 }}/ >}
-    {(connect.error || disconnect.error || refreshPermissions.error) && <Alert showIcon type="error" message="Action failed" description={(connect.error || disconnect.error || refreshPermissions.error) instanceof Error ? (connect.error || disconnect.error || refreshPermissions.error as Error).message : 'Unexpected error'} style={{ marginBottom: 16 }}/ >}
+    {actionError && <Alert showIcon type="error" message="Action failed" description={actionError instanceof Error ? actionError.message : 'Unexpected error'} style={{ marginBottom: 16 }}/ >}
 
     {connections.isLoading ? <Card><Skeleton active paragraph={{ rows: 4 }}/></Card> : connections.isError ? <Alert showIcon type="error" message="Unable to load connections" description={connections.error instanceof Error ? connections.error.message : 'Unexpected API error'} action={<Button size="small" onClick={() => void connections.refetch()}>Try again</Button>}/> : <Space direction="vertical" size={16} style={{ display: 'flex' }}>
       {providers.map(({ key, name, description, Icon, color }) => {
@@ -694,6 +695,7 @@ export function ConnectionsPage() {
           : [];
         const connected = Boolean(connection);
         const status = str(connection?.status, 'disconnected');
+        const badgeStatus: 'success' | 'error' | 'warning' | 'default' = !connected ? 'default' : statusTone(status) === 'error' ? 'error' : statusTone(status) === 'warning' ? 'warning' : 'success';
         const isRefreshing = key === 'instagram' && refreshPermissions.isPending;
         return <Card key={key} className="antd-connection-card" styles={{ body: { padding: 24 } }}>
           <Space direction="vertical" size={20} style={{ display: 'flex' }}>
@@ -705,7 +707,7 @@ export function ConnectionsPage() {
                   <Typography.Text type="secondary">{connected ? str(connection?.displayName) : description}</Typography.Text>
                 </div>
               </Space>
-              <Badge status={connected ? (statusTone(status) === 'error' ? 'error' : statusTone(status) === 'warning' ? 'warning' : 'success') : 'default'} text={connected ? status.replaceAll('_', ' ') : 'Not connected'}/>
+              <Badge status={badgeStatus} text={connected ? status.replaceAll('_', ' ') : 'Not connected'}/>
             </Space>
 
             {connected ? <>
