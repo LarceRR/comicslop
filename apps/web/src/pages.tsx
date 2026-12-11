@@ -325,7 +325,7 @@ export function PromptsPage() {
     onSuccess: async (created) => { setSelectedId(String(created.id)); await queryClient.invalidateQueries({ queryKey: ['prompts'] }); },
   });
   const saveMetadata = useMutation({
-    mutationFn: () => api<Json>('/api/v1/prompts/' + selectedId, { method: 'PATCH', body: JSON.stringify({ name, description, category, model: model || null }) }),
+    mutationFn: () => api<Json>('/api/v1/prompts/' + selectedId, { method: 'PATCH', body: JSON.stringify({ name, description, category }) }),
     onSuccess: () => void refresh(),
   });
   const createVersion = useMutation({
@@ -364,8 +364,9 @@ export function PromptsPage() {
         <label>Variables schema (JSON)<textarea className="text-input code-editor" value={variablesText} onChange={(e) => setVariablesText(e.target.value)} placeholder='[{"name":"topic","description":"Comic topic"}]'/></label>
         <MutationError error={create.error || saveMetadata.error || createVersion.error || activate.error || archive.error}/>
         <div className="card-actions">{selectedId ? <>
-          <button className="secondary-button" onClick={() => saveMetadata.mutate()} disabled={saveMetadata.isPending}>Save details</button>
+          <button className="secondary-button" onClick={() => saveMetadata.mutate()} disabled={saveMetadata.isPending || (model || '') !== String((detail.data?.activeVersion as Json | null)?.model ?? detail.data?.model ?? '')}>Save details</button>
           <button className="primary-button" onClick={() => createVersion.mutate()} disabled={!promptText.trim() || createVersion.isPending}><Plus size={15}/>Create version</button>
+          {(model || '') !== String((detail.data?.activeVersion as Json | null)?.model ?? detail.data?.model ?? '') && <span className="muted-caption">Model changes are versioned. Create a new version to apply the selected model.</span>}
         </> : <button className="primary-button" onClick={() => create.mutate()} disabled={!name.trim() || !promptText.trim() || create.isPending}><Save size={15}/>Create prompt</button>}</div>
       </section>
     </div>
@@ -623,7 +624,12 @@ export function SettingsPage() {
       <div className="toggle-row"><div><strong>Pause generation</strong><span>Stop scheduled generation runs</span></div><button className={form.paused ? 'toggle on' : 'toggle'} aria-pressed={form.paused} onClick={() => update({ paused: !form.paused })}><span/></button></div>
       <MutationError error={mutation.error}/>
       <div className="card-actions"><button className="secondary-button" onClick={() => setForm(schedule.data ?? null)}>Reset</button><button className="primary-button" disabled={mutation.isPending || !form.activeDays.length} onClick={() => mutation.mutate(form)}><Save size={15}/>{mutation.isPending ? 'Saving…' : 'Save settings'}</button></div>
-      {status.data && <div className="schedule-status"><strong>Today</strong><span>{str(status.data.localDate)} · {str(status.data.localTime)}</span><span>{num(status.data.used)} / {num(status.data.dailyQuota)} generated</span><span>Next generation slot: {str(status.data.nextSlotLocalTime, 'None')}</span></div>}
+      {status.isError ? <ErrorState error={status.error} onRetry={() => void status.refetch()}/> : status.data && <div className="schedule-status">
+        <div className="schedule-status-heading"><strong>Scheduler runtime</strong><StatusBadge status={status.data.enabled === false ? 'disabled' : status.data.paused ? 'paused' : status.data.activeToday ? 'active' : 'inactive'}/></div>
+        {status.data.enabled === false && <span className="error-text">Generation scheduler is disabled by GENERATION_SCHEDULER_ENABLED in the server environment. Database settings cannot override this safety switch.</span>}
+        {status.data.paused === true && <span>Generation is manually paused in the schedule settings.</span>}
+        <strong>Today</strong><span>{str(status.data.localDate)} · {str(status.data.localTime)} ({str(status.data.timezone, form.timezone)})</span><span>{num(status.data.used)} / {num(status.data.dailyQuota)} generated · {num(status.data.remaining)} remaining</span><span>Next generation slot: {status.data.enabled === false || status.data.paused === true ? 'Not active' : str(status.data.nextSlotLocalTime, 'No further slot today')}</span>
+      </div>}
     </section>
     <section className="panel settings-form"><h2>System health</h2>{health.isLoading ? <div className="skeleton-line"/> : health.isError ? <ErrorState error={health.error}/> : <>
       <HealthRow label="Backend" value={str(health.data?.status)}/>

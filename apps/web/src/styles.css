@@ -283,3 +283,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .content-filter-bar .view-toggle { align-self: flex-end; }
   .content-list-view table { min-width: 680px; }
 }
+
+
+.schedule-status-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }

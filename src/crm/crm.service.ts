@@ -230,9 +230,6 @@ export class CrmService {
     if ('category' in body && (typeof body.category !== 'string' || !body.category.trim() || body.category.length > 100)) {
       throw new BadRequestException('category must contain between 1 and 100 characters');
     }
-    if ('model' in body && body.model !== null && (typeof body.model !== 'string' || body.model.length > 200)) {
-      throw new BadRequestException('model must be null or a string no longer than 200 characters');
-    }
     if ('status' in body && !['draft', 'active', 'archived'].includes(String(body.status))) {
       throw new BadRequestException('status must be draft, active or archived');
     }
@@ -244,7 +241,8 @@ export class CrmService {
         [id],
       );
       if (!current.rows[0]) throw new NotFoundException('Prompt was not found');
-      const fields = ['name', 'description', 'category', 'model', 'status'].filter((key) => key in body);
+      if ('model' in body) throw new BadRequestException('Model changes are versioned. Create a new prompt version instead.');
+      const fields = ['name', 'description', 'category', 'status'].filter((key) => key in body);
       if (!fields.length) throw new BadRequestException('No editable prompt fields were supplied');
       const nextCategory = typeof body.category === 'string' ? body.category : current.rows[0].category;
       const nextStatus = typeof body.status === 'string' ? body.status : current.rows[0].status;

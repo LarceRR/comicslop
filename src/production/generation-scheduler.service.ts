@@ -216,11 +216,13 @@ export class GenerationSchedulerService implements OnModuleInit, OnModuleDestroy
     const used = Number(usedResult.rows[0]?.used ?? 0);
     const activeToday = settings.activeDays.includes(clock.weekday);
     const slots = computeScheduledSlots(settings.windowStart, settings.windowEnd, settings.dailyQuota);
-    const nextSlot = activeToday && !settings.paused
+    const enabled = this.config.get<boolean>('GENERATION_SCHEDULER_ENABLED', true);
+    const nextSlot = enabled && activeToday && !settings.paused
       ? slots.find((slot) => slot > clock.minuteOfDay)
       : undefined;
     return {
       ...settings,
+      enabled,
       localDate: clock.date,
       localTime: formatTime(clock.minuteOfDay),
       used,
