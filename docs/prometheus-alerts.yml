@@ -1,0 +1,45 @@
+groups:
+  - name: comicslop
+    rules:
+      - alert: ComicslopMetricsUnavailable
+        expr: up{job="comicslop"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: comicslop metrics endpoint is unavailable
+      - alert: ComicslopOutboxBacklog
+        expr: comicslop_outbox_oldest_pending_age_seconds > 120
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: comicslop outbox has undispatched work older than two minutes
+      - alert: ComicslopFailedQueueJobs
+        expr: comicslop_queue_jobs{state="failed"} > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: comicslop has failed BullMQ jobs
+      - alert: ComicslopFailedGenerations
+        expr: comicslop_generation_runs{status="failed"} > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: comicslop has failed comic generations
+      - alert: ComicslopAmbiguousPublications
+        expr: comicslop_publication_deliveries{status="unknown"} > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: a social publication result is ambiguous and requires owner reconciliation
+      - alert: ComicslopSocialReauthorizationRequired
+        expr: comicslop_social_connections{status="needs_reauth"} > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: a social destination needs owner reauthorization
