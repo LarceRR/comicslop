@@ -166,6 +166,10 @@ export class ProductionService {
         "INSERT INTO job_outbox (event_type, aggregate_id, payload) VALUES ('generation.run', $1, $2::jsonb)",
         [run.id, JSON.stringify({ runId: run.id } satisfies OutboxPayload)],
       );
+      await client.query(
+        'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
+        ['generation.created', 'generation_run', run.id, JSON.stringify({ status: 'queued', source: scheduled ? 'schedule' : 'manual' })],
+      );
       await client.query('COMMIT');
       return {
         skipped: false,
@@ -403,6 +407,10 @@ export class ProductionService {
         "UPDATE generation_runs SET status = 'ready', current_stage = 'completed', story = $2::jsonb, diagnostics = $3::jsonb, completed_at = now(), updated_at = now(), error_message = NULL WHERE id = $1",
         [run.id, JSON.stringify(finalStory), JSON.stringify(finalDiagnostics)],
       );
+      await this.database.query(
+        'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
+        ['generation.completed', 'generation_run', run.id, JSON.stringify({ title: finalStory.title, contentId })],
+      );
     } catch (error) {
       const message = safeErrorMessage(error);
       const retryable = isRetryableGenerationFailure(error);
@@ -411,6 +419,10 @@ export class ProductionService {
       await this.database.query(
         "UPDATE generation_runs SET status = 'failed', retry_count = CASE WHEN $2::boolean AND retry_count < 3 THEN retry_count + 1 ELSE retry_count END, next_retry_at = CASE WHEN $2::boolean AND retry_count < 3 THEN now() + ($3::text || ' seconds')::interval ELSE NULL END, error_message = $4, updated_at = now() WHERE id = $1",
         [run.id, retryable, String(delaySeconds), message],
+      );
+      await this.database.query(
+        'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
+        ['generation.failed', 'generation_run', run.id, JSON.stringify({ error: message, retryable })],
       );
       throw error;
     }
@@ -460,6 +472,10 @@ export class ProductionService {
     );
     const stageId = inserted.rows[0]?.id;
     if (!stageId) throw new Error('Unable to record generation stage');
+    await this.database.query(
+      'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
+      ['generation.updated', 'generation_run', runId, JSON.stringify({ stage, status: 'started' })],
+    );
     try {
       const output = await operation();
       await this.database.query(

@@ -10,7 +10,17 @@ import { ApiError, api } from './api';
 
 type Json = Record<string, unknown>;
 type ContentResponse = { items: Json[]; limit: number; offset: number };
-type Delivery = Json & { id: string; provider: string; status: string };
+type Delivery = Json & {
+  id: string;
+  provider: string;
+  status: string;
+  scheduledAt?: string | null;
+  publishedAt?: string | null;
+  createdAt?: string | null;
+  lastError?: string | null;
+  permalink?: string | null;
+  externalPostId?: string | null;
+};
 type Distribution = Json & { id: string; contentItemId: string; deliveries?: Delivery[] };
 
 const list = (value: unknown): Json[] => Array.isArray(value) ? value as Json[] : [];
@@ -352,6 +362,7 @@ export function PromptsPage() {
 export function PublicationsPage() {
   const [filter, setFilter] = useState('all');
   const [scheduleValues, setScheduleValues] = useState<Record<string, string>>({});
+  const [reconciliation, setReconciliation] = useState<Record<string, { externalPostId: string; permalink: string; note: string }>>({});
   const queryClient = useQueryClient();
   const data = useQuery({ queryKey: ['distributions'], queryFn: () => api<Distribution[]>('/api/v1/publications/distributions?limit=100'), refetchInterval: 10_000 });
   const invalidate = async () => {
@@ -368,7 +379,19 @@ export function PublicationsPage() {
   const publish = useMutation({ mutationFn: (id: string) => api<Json>('/api/v1/publications/deliveries/' + id + '/publish-now', { method: 'POST' }), onSuccess: () => void invalidate() });
   const cancel = useMutation({ mutationFn: (id: string) => api<Json>('/api/v1/publications/deliveries/' + id + '/cancel', { method: 'POST' }), onSuccess: () => void invalidate() });
   const retry = useMutation({ mutationFn: (id: string) => api<Json>('/api/v1/publications/deliveries/' + id + '/retry', { method: 'POST' }), onSuccess: () => void invalidate() });
-  const reconcile = useMutation({ mutationFn: (input: { id: string; outcome: 'published' | 'not_published' }) => api<Json>('/api/v1/publications/deliveries/' + input.id + '/reconcile', { method: 'POST', body: JSON.stringify({ outcome: input.outcome, note: 'Resolved from Comicslop control room' }) }), onSuccess: () => void invalidate() });
+  const reconcile = useMutation({
+    mutationFn: (input: { id: string; outcome: 'published' | 'not_published'; externalPostId?: string; permalink?: string; note: string }) =>
+      api<Json>('/api/v1/publications/deliveries/' + input.id + '/reconcile', {
+        method: 'POST',
+        body: JSON.stringify({
+          outcome: input.outcome,
+          externalPostId: input.externalPostId?.trim() || undefined,
+          permalink: input.permalink?.trim() || undefined,
+          note: input.note.trim(),
+        }),
+      }),
+    onSuccess: () => void invalidate(),
+  });
   const all = (data.data ?? []).flatMap((distribution) => (distribution.deliveries ?? []).map((delivery) => ({ ...delivery, contentItemId: distribution.contentItemId })));
   const filtered = filter === 'all' ? all : all.filter((delivery) => delivery.status === filter);
   const filters = ['all', 'ready', 'scheduled', 'queued', 'publishing', 'published', 'failed', 'unknown', 'cancelled'];
@@ -394,7 +417,13 @@ export function PublicationsPage() {
           </>}
           {delivery.status === 'failed' && <button className="secondary-button" disabled={retry.isPending} onClick={() => retry.mutate(delivery.id)}><RotateCcw size={14}/>Retry</button>}
           {['queued', 'scheduled', 'ready', 'needs_reauth'].includes(delivery.status) && <button className="danger-button" disabled={cancel.isPending} onClick={() => cancel.mutate(delivery.id)}>Cancel</button>}
-          {delivery.status === 'unknown' && <><button className="secondary-button" onClick={() => reconcile.mutate({ id: delivery.id, outcome: 'published' })} disabled={reconcile.isPending}>Confirm published</button><button className="danger-button" onClick={() => reconcile.mutate({ id: delivery.id, outcome: 'not_published' })} disabled={reconcile.isPending}>Confirm not published</button></>}
+          {delivery.status === 'unknown' && <>
+            <label className="schedule-input"><span>Provider post ID (required if published)</span><input value={reconciliation[delivery.id]?.externalPostId ?? ''} onChange={(e) => setReconciliation((current) => ({ ...current, [delivery.id]: { externalPostId: e.target.value, permalink: current[delivery.id]?.permalink ?? '', note: current[delivery.id]?.note ?? '' } }))} placeholder="Instagram / VK post ID"/></label>
+            <label className="schedule-input"><span>Post permalink (optional)</span><input value={reconciliation[delivery.id]?.permalink ?? ''} onChange={(e) => setReconciliation((current) => ({ ...current, [delivery.id]: { externalPostId: current[delivery.id]?.externalPostId ?? '', permalink: e.target.value, note: current[delivery.id]?.note ?? '' } }))} placeholder="https://…"/></label>
+            <label className="schedule-input"><span>Verification note</span><input value={reconciliation[delivery.id]?.note ?? ''} onChange={(e) => setReconciliation((current) => ({ ...current, [delivery.id]: { externalPostId: current[delivery.id]?.externalPostId ?? '', permalink: current[delivery.id]?.permalink ?? '', note: e.target.value } }))} placeholder="How was the outcome checked?"/></label>
+            <button className="secondary-button" onClick={() => reconcile.mutate({ id: delivery.id, outcome: 'published', ...reconciliation[delivery.id], note: reconciliation[delivery.id]?.note ?? '' })} disabled={reconcile.isPending || !(reconciliation[delivery.id]?.externalPostId ?? '').trim()}>Confirm published</button>
+            <button className="danger-button" onClick={() => reconcile.mutate({ id: delivery.id, outcome: 'not_published', ...reconciliation[delivery.id], note: reconciliation[delivery.id]?.note ?? '' })} disabled={reconcile.isPending || (reconciliation[delivery.id]?.note ?? '').trim().length < 10}>Confirm not published</button>
+          </>}
         </div>
       </article>)}</div> : <EmptyState title="No deliveries in this view" description="Choose another status or create a distribution from ready content."/>}
   </>;

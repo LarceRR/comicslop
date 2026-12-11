@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Activity, BarChart3, Bell, CalendarDays, ChevronLeft, ChevronRight,
+  Activity, AlertTriangle, BarChart3, Bell, CalendarDays, ChevronLeft, ChevronRight,
   CirclePlus, Database, Film, LayoutDashboard, Link2, LogOut, Menu,
   Search, Settings, ShieldCheck, Sparkles, X,
 } from 'lucide-react';
@@ -73,9 +73,11 @@ function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     const stream = new EventSource('/api/v1/events/stream');
     const events = [
-      'generation.created', 'generation.updated', 'generation.completed', 'generation.failed',
-      'delivery.created', 'delivery.updated', 'delivery.published', 'delivery.failed',
-      'prompt.updated', 'content.updated', 'connection.updated',
+      'generation.created', 'generation.updated', 'generation.completed', 'generation.failed', 'generation.qa_failed',
+      'publication.published', 'publication.failed', 'publication.unknown', 'publication.needs_reauth',
+      'publication.scheduled', 'publication.reconciled',
+      'social.connected', 'social.disconnected', 'social.needs_reauth',
+      'prompt.updated', 'prompt.version_created', 'prompt.version_activated', 'content.updated', 'content.archived',
     ];
     const refresh = () => {
       void queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });

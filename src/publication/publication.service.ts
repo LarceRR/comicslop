@@ -286,6 +286,10 @@ export class PublicationService {
         },
       );
       if (!transitioned) throw new ConflictException('Publication delivery changed state during provider request');
+      await this.database.query(
+        'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
+        ['publication.published', 'publication_delivery', delivery.id, JSON.stringify({ provider: delivery.provider, externalPostId: result.externalPostId, permalink: result.permalink })],
+      );
     } catch (error) {
       const failure = this.normalizeFailure(error);
       const retryable = failure.kind === 'retryable' && attemptNumber <= MAX_AUTOMATIC_RETRIES;
@@ -320,6 +324,11 @@ export class PublicationService {
           ...failure.metadata,
         },
       });
+      const eventType = status === 'unknown' ? 'publication.unknown' : status === 'needs_reauth' ? 'publication.needs_reauth' : 'publication.failed';
+      await this.database.query(
+        'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
+        [eventType, 'publication_delivery', delivery.id, JSON.stringify({ provider: delivery.provider, status, error: failure.message.slice(0, 500), retryable })],
+      );
     } finally {
       await this.refreshDistributionStatus(delivery.distribution_id);
     }
