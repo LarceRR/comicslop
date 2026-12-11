@@ -165,12 +165,12 @@ export class CrmService {
     if (!copy) throw new NotFoundException('Content item was not found');
     try {
       await this.media.duplicateSlides(id, copy.id as string);
-      await this.audit('content.duplicated', 'content', copy.id as string, { sourceId: id });
-      return copy;
     } catch (error) {
       await this.database.query('DELETE FROM content_items WHERE id = $1', [copy.id]);
       throw error;
     }
+    await this.audit('content.duplicated', 'content', copy.id as string, { sourceId: id });
+    return copy;
   }
 
   async promptList(category?: string) {
@@ -188,6 +188,7 @@ export class CrmService {
     const client = await this.database.connect();
     try {
       await client.query('BEGIN');
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended('comicslop:prompt-category:' || $1, 0))", [category]);
       await client.query("UPDATE prompt_templates SET status = 'draft', updated_at = now() WHERE category = $1 AND status = 'active'", [category]);
       const template = await client.query(
         'INSERT INTO prompt_templates (name, description, category, model) VALUES ($1,$2,$3,$4) RETURNING *',
@@ -233,6 +234,7 @@ export class CrmService {
       const nextCategory = typeof body.category === 'string' ? body.category : current.rows[0].category;
       const nextStatus = typeof body.status === 'string' ? body.status : current.rows[0].status;
       if (nextStatus === 'active') {
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended('comicslop:prompt-category:' || $1, 0))", [nextCategory]);
         await client.query(
           "UPDATE prompt_templates SET status = 'draft', updated_at = now() WHERE category = $1 AND id <> $2 AND status = 'active'",
           [nextCategory, id],
@@ -328,6 +330,7 @@ export class CrmService {
         [id],
       );
       if (!prompt.rows[0]) throw new NotFoundException('Prompt was not found');
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended('comicslop:prompt-category:' || $1, 0))", [prompt.rows[0].category]);
       const version = await client.query<{ id: string }>(
         'SELECT id FROM prompt_versions WHERE id = $1 AND prompt_id = $2',
         [versionId, id],
