@@ -24,7 +24,7 @@ describe('Replicate generation providers', () => {
     const provider = new ReplicateTextGenerationProvider(config({
       REPLICATE_API_TOKEN: 'test-token',
       REPLICATE_TEXT_MODEL: 'ibm-granite/granite-3.1-8b-instruct',
-    }));
+    }), database() as never);
     await expect(provider.critiqueStory({} as ComicStory)).resolves.toEqual([]);
     expect(replicateConstructor).toHaveBeenCalledWith({ auth: 'test-token' });
     expect(run).toHaveBeenCalledWith('ibm-granite/granite-3.1-8b-instruct', expect.objectContaining({
@@ -33,7 +33,7 @@ describe('Replicate generation providers', () => {
   });
 
   it('fails clearly when the Replicate token is missing', async () => {
-    const provider = new ReplicateTextGenerationProvider(config({}));
+    const provider = new ReplicateTextGenerationProvider(config({}), database() as never);
     await expect(provider.critiqueStory({} as ComicStory)).rejects.toThrow('REPLICATE_API_TOKEN is required');
     expect(replicateConstructor).not.toHaveBeenCalled();
   });
@@ -47,7 +47,7 @@ describe('Replicate generation providers', () => {
       REPLICATE_IMAGE_MODEL: 'kwaivgi/kling-v4-image',
       REPLICATE_IMAGE_RESOLUTION: '2k',
       REPLICATE_IMAGE_ASPECT_RATIO: 'auto',
-    }));
+    }), database() as never);
     const result = await provider.generateImage('A test comic panel');
     expect(result.mimeType).toBe('image/png');
     expect(result.bytes).toEqual(png);

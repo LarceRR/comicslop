@@ -293,7 +293,7 @@ export class ProductionService {
           'story_draft',
           'replicate',
           { brief: run.brief },
-          () => this.textProvider.generateStory(run.brief),
+          () => this.textProvider.generateStory(run.brief, { generationRunId: run.id, stage: 'story_draft' }),
         );
         await this.saveStory(run.id, story, []);
       }
@@ -305,7 +305,7 @@ export class ProductionService {
         { storyTitle: story.title },
         async () => {
           const deterministic = this.quality.evaluate(story as ComicStory);
-          const modelReview = await this.textProvider.critiqueStory(story as ComicStory);
+          const modelReview = await this.textProvider.critiqueStory(story as ComicStory, { generationRunId: run.id, stage: 'story_critique' });
           return this.combineDiagnostics(deterministic, modelReview);
         },
       );
@@ -318,7 +318,7 @@ export class ProductionService {
           'story_revision',
           'replicate',
           { diagnostics: finalDiagnostics },
-          () => this.textProvider.reviseStory(finalStory, finalDiagnostics),
+          () => this.textProvider.reviseStory(finalStory, finalDiagnostics, { generationRunId: run.id, stage: 'story_revision' }),
         );
         finalStory = revised;
         finalDiagnostics = await this.runStage(
@@ -328,7 +328,7 @@ export class ProductionService {
           { storyTitle: finalStory.title },
           async () => this.combineDiagnostics(
             this.quality.evaluate(finalStory),
-            await this.textProvider.critiqueStory(finalStory),
+            await this.textProvider.critiqueStory(finalStory, { generationRunId: run.id, stage: 'story_recheck' }),
           ),
         );
         await this.saveStory(run.id, finalStory, finalDiagnostics);
@@ -361,7 +361,7 @@ export class ProductionService {
           for (const panel of orderedPanels) {
             const position = panel.order - 1;
             if (positions.has(position)) continue;
-            const generated = await this.imageProvider.generateImage(panel.imagePrompt);
+            const generated = await this.imageProvider.generateImage(panel.imagePrompt, { generationRunId: run.id, stage: 'image_generation' });
             await this.media.addSlide(contentId, position, generated.bytes.toString('base64'));
             positions.add(position);
           }

@@ -9,14 +9,19 @@ export interface GeneratedImage {
   mimeType: 'image/png' | 'image/jpeg';
 }
 
+export interface GenerationPromptContext {
+  generationRunId: string;
+  stage: string;
+}
+
 export interface TextGenerationProvider {
-  generateStory(brief: string): Promise<ComicStory>;
-  critiqueStory(story: ComicStory): Promise<ReviewDiagnostic[]>;
-  reviseStory(story: ComicStory, diagnostics: ReviewDiagnostic[]): Promise<ComicStory>;
+  generateStory(brief: string, context?: GenerationPromptContext): Promise<ComicStory>;
+  critiqueStory(story: ComicStory, context?: GenerationPromptContext): Promise<ReviewDiagnostic[]>;
+  reviseStory(story: ComicStory, diagnostics: ReviewDiagnostic[], context?: GenerationPromptContext): Promise<ComicStory>;
 }
 
 export interface ImageGenerationProvider {
-  generateImage(prompt: string): Promise<GeneratedImage>;
+  generateImage(prompt: string, context?: GenerationPromptContext): Promise<GeneratedImage>;
 }
 
 export const TEXT_GENERATION_PROVIDER = Symbol('TEXT_GENERATION_PROVIDER');
