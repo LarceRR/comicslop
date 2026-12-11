@@ -81,6 +81,9 @@ describe('SocialConnectionsService security boundaries', () => {
       }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
         data: [{ id: '17841400000000000', username: 'comicslop' }],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        data: { is_valid: true, scopes: ['instagram_basic', 'instagram_content_publish', 'instagram_manage_insights'] },
       }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
 
     const service = new SocialConnectionsService(
@@ -101,7 +104,7 @@ describe('SocialConnectionsService security boundaries', () => {
       status: 'connected',
       tokenExpiresAt: null,
     });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
     const tokenUrl = new URL(String(fetchMock.mock.calls[0]?.[0]));
     expect(tokenUrl.origin).toBe('https://graph.facebook.com');
     expect(tokenUrl.pathname).toBe('/v27.0/oauth/access_token');
@@ -109,6 +112,8 @@ describe('SocialConnectionsService security boundaries', () => {
     expect(tokenUrl.searchParams.get('code')).toBe('single-use-oauth-code');
     expect(String(fetchMock.mock.calls[1]?.[0])).toContain('/v27.0/me?');
     expect(String(fetchMock.mock.calls[2]?.[0])).toContain('/v27.0/system-user-123/assigned_instagram_accounts?');
+    expect(String(fetchMock.mock.calls[3]?.[0])).toContain('/v27.0/debug_token?');
+    expect(result.scopes).toContain('instagram_manage_insights');
     const insertCall = database.query.mock.calls[1];
     expect(String(insertCall?.[0])).toContain('encrypted_credentials');
     expect(String(insertCall?.[4] ?? '')).not.toContain('business-system-user-token');
