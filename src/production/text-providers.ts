@@ -266,7 +266,7 @@ export class ReplicateImageGenerationProvider implements ImageGenerationProvider
       const blob = await (first.blob as () => Promise<Blob>)();
       const rawBytes = Buffer.from(await blob.arrayBuffer());
       const bytes = await sharp(rawBytes)
-        .resize(1024, 1792, { fit: 'cover', position: 'centre' })
+        .resize(1008, 1792, { fit: 'cover', position: 'centre' })
         .png()
         .toBuffer();
       await finishPromptExecution(this.database, executionId, startedAt, 'completed');

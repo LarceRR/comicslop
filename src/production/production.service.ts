@@ -639,10 +639,10 @@ export class ProductionService {
           if (JSON.stringify(actualPositions) !== JSON.stringify(expectedPositions)) {
             throw new Error('Visual QA failed: generated media does not match the ordered comic slides');
           }
-          if (slides.some((slide) => slide.width !== 1024 || slide.height !== 1792 || slide.byteSize <= 0)) {
-            throw new Error('Visual QA failed: every slide must be a valid 1024×1792 image');
+          if (slides.some((slide) => slide.width !== 1008 || slide.height !== 1792 || slide.byteSize <= 0)) {
+            throw new Error('Visual QA failed: every slide must be a valid 1008×1792 (9:16, approximately 1K) image');
           }
-          return { slideCount: slides.length, dimensions: '1024x1792', complete: true };
+          return { slideCount: slides.length, dimensions: '1008x1792', complete: true };
         },
       );
 

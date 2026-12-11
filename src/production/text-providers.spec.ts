@@ -51,7 +51,7 @@ describe('Replicate generation providers', () => {
     const result = await provider.generateImage('A test two-panel comic slide');
     const metadata = await sharp(result.bytes).metadata();
     expect(result.mimeType).toBe('image/png');
-    expect(metadata.width).toBe(1024);
+    expect(metadata.width).toBe(1008);
     expect(metadata.height).toBe(1792);
     expect(run).toHaveBeenCalledWith('kwaivgi/kling-v4-image', expect.objectContaining({
       input: { prompt: 'A test two-panel comic slide', result_type: 'single', num_images: 1, resolution: '2k', aspect_ratio: '9:16' },

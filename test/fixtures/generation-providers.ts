@@ -92,7 +92,7 @@ export class DeterministicTextGenerationProvider implements TextGenerationProvid
 
 export class DeterministicImageGenerationProvider implements ImageGenerationProvider {
   async generateImage(): Promise<GeneratedImage> {
-    const bytes = await sharp({ create: { width: 16, height: 9, channels: 3, background: { r: 245, g: 220, b: 180 } } }).resize(1024, 1792).png().toBuffer();
+    const bytes = await sharp({ create: { width: 16, height: 9, channels: 3, background: { r: 245, g: 220, b: 180 } } }).resize(1008, 1792).png().toBuffer();
     return { bytes, mimeType: 'image/png' };
   }
 }
