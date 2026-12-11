@@ -44,6 +44,7 @@ interface DeliveryRow {
   idempotency_key: string;
   retry_count: number;
   next_retry_at: Date | null;
+  scheduled_at: Date | null;
   external_post_id: string | null;
   permalink: string | null;
   last_error: string | null;
@@ -141,7 +142,7 @@ export class PublicationService {
         const status: DeliveryStatus = isConnected ? 'queued' : 'needs_reauth';
         const idempotencyKey = 'comicslop:' + distribution.id + ':' + provider;
         const inserted = await client.query<DeliveryRow>(
-          'INSERT INTO publication_deliveries (distribution_id, provider, connection_provider, status, idempotency_key, last_error) VALUES ($1, $2, $2, $3, $4, $5) RETURNING id, distribution_id, provider, status, idempotency_key, retry_count, next_retry_at, external_post_id, permalink, last_error, published_at, created_at, updated_at',
+          'INSERT INTO publication_deliveries (distribution_id, provider, connection_provider, status, idempotency_key, last_error) VALUES ($1, $2, $2, $3, $4, $5) RETURNING id, distribution_id, provider, status, idempotency_key, retry_count, scheduled_at, next_retry_at, external_post_id, permalink, last_error, published_at, created_at, updated_at',
           [
             distribution.id,
             provider,
@@ -194,7 +195,7 @@ export class PublicationService {
 
   async getDelivery(deliveryId: string) {
     const result = await this.database.query<DeliveryRow>(
-      'SELECT id, distribution_id, provider, status, idempotency_key, retry_count, next_retry_at, external_post_id, permalink, last_error, published_at, created_at, updated_at FROM publication_deliveries WHERE id = $1',
+      'SELECT id, distribution_id, provider, status, idempotency_key, retry_count, scheduled_at, next_retry_at, external_post_id, permalink, last_error, published_at, created_at, updated_at FROM publication_deliveries WHERE id = $1',
       [deliveryId],
     );
     const delivery = result.rows[0];
@@ -204,7 +205,7 @@ export class PublicationService {
 
   async processDelivery(deliveryId: string, onProgress?: PublicationProgressCallback): Promise<void> {
     const claimed = await this.database.query<DeliveryRow>(
-      "UPDATE publication_deliveries SET status = 'publishing', updated_at = now() WHERE id = $1 AND status = 'queued' RETURNING id, distribution_id, provider, status, idempotency_key, retry_count, next_retry_at, external_post_id, permalink, last_error, published_at, created_at, updated_at",
+      "UPDATE publication_deliveries SET status = 'publishing', updated_at = now() WHERE id = $1 AND status = 'queued' RETURNING id, distribution_id, provider, status, idempotency_key, retry_count, scheduled_at, next_retry_at, external_post_id, permalink, last_error, published_at, created_at, updated_at",
       [deliveryId],
     );
     const delivery = claimed.rows[0];
@@ -536,7 +537,7 @@ export class PublicationService {
     try {
       await client.query('BEGIN');
       const updated = await client.query<DeliveryRow>(
-        "UPDATE publication_deliveries SET status = 'scheduled', scheduled_at = $2, last_error = NULL, next_retry_at = NULL, updated_at = now() WHERE id = $1 AND status IN ('ready','scheduled','queued') RETURNING id, distribution_id, provider, status, idempotency_key, retry_count, next_retry_at, external_post_id, permalink, last_error, published_at, created_at, updated_at",
+        "UPDATE publication_deliveries SET status = 'scheduled', scheduled_at = $2, last_error = NULL, next_retry_at = NULL, updated_at = now() WHERE id = $1 AND status IN ('ready','scheduled','queued') RETURNING id, distribution_id, provider, status, idempotency_key, retry_count, scheduled_at, next_retry_at, external_post_id, permalink, last_error, published_at, created_at, updated_at",
         [deliveryId, parsed.toISOString()],
       );
       if (!updated.rows[0]) throw new ConflictException('Delivery changed before it could be scheduled');
@@ -571,7 +572,7 @@ export class PublicationService {
     try {
       await client.query('BEGIN');
       const updated = await client.query<DeliveryRow>(
-        "UPDATE publication_deliveries SET status = 'queued', scheduled_at = NULL, last_error = NULL, next_retry_at = NULL, updated_at = now() WHERE id = $1 AND status IN ('ready','scheduled','queued','needs_reauth') RETURNING id, distribution_id, provider, status, idempotency_key, retry_count, next_retry_at, external_post_id, permalink, last_error, published_at, created_at, updated_at",
+        "UPDATE publication_deliveries SET status = 'queued', scheduled_at = NULL, last_error = NULL, next_retry_at = NULL, updated_at = now() WHERE id = $1 AND status IN ('ready','scheduled','queued','needs_reauth') RETURNING id, distribution_id, provider, status, idempotency_key, retry_count, scheduled_at, next_retry_at, external_post_id, permalink, last_error, published_at, created_at, updated_at",
         [deliveryId],
       );
       if (!updated.rows[0]) throw new ConflictException('Delivery changed before it could be queued');
@@ -662,7 +663,7 @@ export class PublicationService {
 
   private async getDeliveryRow(deliveryId: string): Promise<DeliveryRow> {
     const result = await this.database.query<DeliveryRow>(
-      'SELECT id, distribution_id, provider, status, idempotency_key, retry_count, next_retry_at, external_post_id, permalink, last_error, published_at, created_at, updated_at FROM publication_deliveries WHERE id = $1',
+      'SELECT id, distribution_id, provider, status, idempotency_key, retry_count, scheduled_at, next_retry_at, external_post_id, permalink, last_error, published_at, created_at, updated_at FROM publication_deliveries WHERE id = $1',
       [deliveryId],
     );
     const delivery = result.rows[0];
@@ -776,7 +777,7 @@ export class PublicationService {
 
   private async serializeDistribution(row: DistributionRow) {
     const deliveries = await this.database.query<DeliveryRow>(
-      'SELECT id, distribution_id, provider, status, idempotency_key, retry_count, next_retry_at, external_post_id, permalink, last_error, published_at, created_at, updated_at FROM publication_deliveries WHERE distribution_id = $1 ORDER BY provider',
+      'SELECT id, distribution_id, provider, status, idempotency_key, retry_count, scheduled_at, next_retry_at, external_post_id, permalink, last_error, published_at, created_at, updated_at FROM publication_deliveries WHERE distribution_id = $1 ORDER BY provider',
       [row.id],
     );
     return {
@@ -797,6 +798,7 @@ export class PublicationService {
       status: row.status,
       retryCount: row.retry_count,
       nextRetryAt: serializeDate(row.next_retry_at),
+      scheduledAt: serializeDate(row.scheduled_at),
       externalPostId: row.external_post_id,
       permalink: row.permalink,
       lastError: row.last_error,

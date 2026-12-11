@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import type { Pool } from 'pg';
 import { DATABASE_POOL } from '../infrastructure/database/database.constants';
 import { HealthService } from '../health/health.service';
+import { MediaService } from '../media/media.service';
 
 interface CountRow { count: string }
 
@@ -11,6 +12,7 @@ export class CrmService {
   constructor(
     @Inject(DATABASE_POOL) private readonly database: Pool,
     @Inject(HealthService) private readonly health: HealthService,
+    @Inject(MediaService) private readonly media: MediaService,
   ) {}
 
   async dashboardSummary() {
@@ -70,7 +72,8 @@ export class CrmService {
     const where = filters.length ? 'WHERE ' + filters.join(' AND ') : '';
     const result = await this.database.query(
       `SELECT c.id, c.title, c.caption, c.story, c.status, c.created_at, c.updated_at,
-        (SELECT count(*)::integer FROM media_assets m WHERE m.content_item_id = c.id) AS slide_count
+        (SELECT count(*)::integer FROM media_assets m WHERE m.content_item_id = c.id AND m.status = 'ready') AS slide_count,
+        (SELECT m.id FROM media_assets m WHERE m.content_item_id = c.id AND m.status = 'ready' ORDER BY m.position ASC LIMIT 1) AS cover_asset_id
        FROM content_items c ${where} ORDER BY c.updated_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`,
       params,
     );
@@ -85,7 +88,7 @@ export class CrmService {
     const content = result.rows[0];
     if (!content) throw new NotFoundException('Content item was not found');
     const [slides, deliveries, history] = await Promise.all([
-      this.database.query('SELECT id, position, mime_type, width, height, byte_size, status FROM media_assets WHERE content_item_id = $1 ORDER BY position', [id]),
+      this.database.query("SELECT id, position, mime_type, width, height, byte_size, status, '/api/v1/media/assets/' || id AS preview_path FROM media_assets WHERE content_item_id = $1 AND status = 'ready' ORDER BY position", [id]),
       this.database.query('SELECT d.* FROM publication_deliveries d JOIN distributions x ON x.id = d.distribution_id WHERE x.content_item_id = $1', [id]),
       this.database.query('SELECT * FROM content_change_history WHERE content_item_id = $1 ORDER BY created_at DESC', [id]),
     ]);
@@ -93,26 +96,54 @@ export class CrmService {
   }
 
   async contentPatch(id: string, body: Record<string, unknown>) {
-    const allowed = ['title', 'caption', 'story', 'status'];
+    const allowed = ['title', 'caption', 'story'];
     const fields = Object.entries(body).filter(([key]) => allowed.includes(key));
-    if (!fields.length) throw new BadRequestException('No editable content fields were supplied');
-    const before = await this.database.query('SELECT title, caption, story, status FROM content_items WHERE id = $1', [id]);
-    if (!before.rows[0]) throw new NotFoundException('Content item was not found');
-    const params: unknown[] = [id];
-    const assignments = fields.map(([key], index) => {
-      params.push(key === 'story' ? JSON.stringify(body[key]) : body[key]);
-      return `${key} = $${index + 2}${key === 'story' ? '::jsonb' : ''}`;
-    });
-    const result = await this.database.query(
-      `UPDATE content_items SET ${assignments.join(', ')}, updated_at = now() WHERE id = $1 RETURNING *`,
-      params,
-    );
-    await this.database.query(
-      "INSERT INTO content_change_history (content_item_id, change_type, before_data, after_data) VALUES ($1, 'update', $2::jsonb, $3::jsonb)",
-      [id, JSON.stringify(before.rows[0]), JSON.stringify(result.rows[0])],
-    );
-    await this.audit('content.updated', 'content', id, { fields: fields.map(([key]) => key) });
-    return result.rows[0];
+    if (!fields.length) throw new BadRequestException('Only title, caption and story can be edited; content status is controlled by production QA');
+    for (const [key, value] of fields) {
+      if (key === 'title' && (typeof value !== 'string' || !value.trim() || value.length > 300)) {
+        throw new BadRequestException('title must contain between 1 and 300 characters');
+      }
+      if (key === 'caption' && (typeof value !== 'string' || value.length > 5000)) {
+        throw new BadRequestException('caption must be a string no longer than 5000 characters');
+      }
+      if (key === 'story' && (value === null || typeof value !== 'object')) {
+        throw new BadRequestException('story must be a JSON object or array');
+      }
+    }
+
+    const client = await this.database.connect();
+    try {
+      await client.query('BEGIN');
+      const before = await client.query(
+        'SELECT title, caption, story, status FROM content_items WHERE id = $1 FOR UPDATE',
+        [id],
+      );
+      if (!before.rows[0]) throw new NotFoundException('Content item was not found');
+      const params: unknown[] = [id];
+      const assignments = fields.map(([key], index) => {
+        params.push(key === 'story' ? JSON.stringify(body[key]) : body[key]);
+        return `${key} = $${index + 2}${key === 'story' ? '::jsonb' : ''}`;
+      });
+      const result = await client.query(
+        `UPDATE content_items SET ${assignments.join(', ')}, updated_at = now() WHERE id = $1 RETURNING *`,
+        params,
+      );
+      await client.query(
+        "INSERT INTO content_change_history (content_item_id, change_type, before_data, after_data) VALUES ($1, 'update', $2::jsonb, $3::jsonb)",
+        [id, JSON.stringify(before.rows[0]), JSON.stringify(result.rows[0])],
+      );
+      await client.query(
+        'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
+        ['content.updated', 'content', id, JSON.stringify({ fields: fields.map(([key]) => key) })],
+      );
+      await client.query('COMMIT');
+      return result.rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async contentArchive(id: string) {
@@ -130,9 +161,16 @@ export class CrmService {
       "INSERT INTO content_items (generation_run_id, title, caption, story, quality_report, status) SELECT NULL, title || ' (copy)', caption, story, quality_report, 'draft' FROM content_items WHERE id = $1 RETURNING *",
       [id],
     );
-    if (!result.rows[0]) throw new NotFoundException('Content item was not found');
-    await this.audit('content.duplicated', 'content', result.rows[0].id, { sourceId: id });
-    return result.rows[0];
+    const copy = result.rows[0];
+    if (!copy) throw new NotFoundException('Content item was not found');
+    try {
+      await this.media.duplicateSlides(id, copy.id as string);
+      await this.audit('content.duplicated', 'content', copy.id as string, { sourceId: id });
+      return copy;
+    } catch (error) {
+      await this.database.query('DELETE FROM content_items WHERE id = $1', [copy.id]);
+      throw error;
+    }
   }
 
   async promptList(category?: string) {
@@ -204,13 +242,16 @@ export class CrmService {
   }
 
   async promptCreateVersion(id: string, body: Record<string, unknown>) {
-    const prompt = await this.database.query('SELECT * FROM prompt_templates WHERE id = $1', [id]);
-    if (!prompt.rows[0]) throw new NotFoundException('Prompt was not found');
     const promptText = typeof body.promptText === 'string' ? body.promptText : '';
-    if (!promptText) throw new BadRequestException('promptText is required');
+    if (!promptText.trim()) throw new BadRequestException('promptText is required');
     const client = await this.database.connect();
     try {
       await client.query('BEGIN');
+      const prompt = await client.query(
+        'SELECT * FROM prompt_templates WHERE id = $1 FOR UPDATE',
+        [id],
+      );
+      if (!prompt.rows[0]) throw new NotFoundException('Prompt was not found');
       const max = await client.query<{ version: number }>(
         'SELECT COALESCE(MAX(version), 0) + 1 AS version FROM prompt_versions WHERE prompt_id = $1',
         [id],
@@ -257,7 +298,7 @@ export class CrmService {
   }
 
   async promptExecutions(id: string) {
-    const result = await this.database.query('SELECT * FROM prompt_executions WHERE prompt_id = $1 ORDER BY created_at DESC', [id]);
+    const result = await this.database.query('SELECT * FROM prompt_executions WHERE prompt_id = $1 ORDER BY created_at DESC LIMIT 100', [id]);
     return result.rows;
   }
 
@@ -314,25 +355,50 @@ export class CrmService {
   }
 
   eventStream(request: Request, response: Response): void {
-    response.setHeader('Content-Type', 'text/event-stream');
-    response.setHeader('Cache-Control', 'no-cache');
+    response.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    response.setHeader('Cache-Control', 'no-cache, no-transform');
     response.setHeader('Connection', 'keep-alive');
+    response.setHeader('X-Accel-Buffering', 'no');
     response.flushHeaders();
-    let lastId = 0;
+
+    const requestedId = Number(request.header('last-event-id') ?? 0);
+    let lastId = Number.isSafeInteger(requestedId) && requestedId > 0 ? requestedId : 0;
+    let closed = false;
+    let sending = false;
+    response.write('retry: 5000\n\n');
+
     const send = async () => {
-      const result = await this.database.query(
-        'SELECT id, event_type, subject_type, subject_id, metadata, created_at FROM audit_events WHERE id > $1 ORDER BY id ASC LIMIT 100',
-        [lastId],
-      );
-      for (const event of result.rows) {
-        lastId = Math.max(lastId, Number(event.id));
-        response.write(`event: ${String(event.event_type).replace(/[^a-zA-Z0-9.-]/g, '.')}\n`);
-        response.write(`data: ${JSON.stringify(event)}\n\n`);
+      if (closed || sending) return;
+      sending = true;
+      try {
+        const result = await this.database.query(
+          'SELECT id, event_type, subject_type, subject_id, metadata, created_at FROM audit_events WHERE id > $1 ORDER BY id ASC LIMIT 100',
+          [lastId],
+        );
+        for (const event of result.rows) {
+          if (closed) break;
+          lastId = Math.max(lastId, Number(event.id));
+          const eventName = String(event.event_type).replace(/[^a-zA-Z0-9.-]/g, '.');
+          response.write(`id: ${String(event.id)}\nevent: ${eventName}\ndata: ${JSON.stringify(event)}\n\n`);
+        }
+      } catch {
+        if (!closed) response.write(': event poll failed; will retry\n\n');
+      } finally {
+        sending = false;
       }
     };
+
+    const timer = setInterval(() => {
+      if (closed || sending) return;
+      response.write(': keep-alive\n\n');
+      void send();
+    }, 15_000);
+    timer.unref();
+    request.on('close', () => {
+      closed = true;
+      clearInterval(timer);
+    });
     void send();
-    const timer = setInterval(() => { void send(); }, 5000);
-    request.on('close', () => clearInterval(timer));
   }
 
   private limit(value?: string, fallback = 50): number {

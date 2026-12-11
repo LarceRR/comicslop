@@ -166,6 +166,78 @@ export class MediaService {
     }
   }
 
+  async duplicateSlides(sourceContentId: string, targetContentId: string): Promise<{ copied: number }> {
+    const source = await this.database.query<MediaAssetRecord>(
+      "SELECT id, content_item_id, position, mime_type, width, height, byte_size, checksum_sha256, storage_driver, storage_key, status FROM media_assets WHERE content_item_id = $1 AND status = 'ready' ORDER BY position ASC",
+      [sourceContentId],
+    );
+    if (!source.rows.length) return { copied: 0 };
+
+    const pending: Array<{
+      intentId: string;
+      key: string;
+      driver: 'local' | 'r2';
+      position: number;
+      mimeType: string;
+      width: number;
+      height: number;
+      bytes: Buffer;
+    }> = [];
+
+    try {
+      for (const asset of source.rows) {
+        const extension = asset.mime_type === 'image/png' ? 'png' : asset.mime_type === 'image/jpeg' ? 'jpg' : null;
+        if (!extension) throw new BadRequestException('Unsupported source media type: ' + asset.mime_type);
+        const bytes = await this.storage.get(asset.storage_key, asset.storage_driver);
+        const key = targetContentId + '/' + randomUUID() + '.' + extension;
+        const driver = this.storage.driver;
+        const intent = await this.database.query<{ id: string }>(
+          'INSERT INTO media_storage_intents (content_item_id, storage_driver, storage_key) VALUES ($1, $2, $3) RETURNING id',
+          [targetContentId, driver, key],
+        );
+        const intentId = intent.rows[0]?.id;
+        if (!intentId) throw new Error('Unable to register copied media storage intent');
+        pending.push({
+          intentId,
+          key,
+          driver,
+          position: asset.position,
+          mimeType: asset.mime_type,
+          width: asset.width,
+          height: asset.height,
+          bytes,
+        });
+        await this.storage.put(key, bytes, asset.mime_type);
+      }
+
+      const client = await this.database.connect();
+      try {
+        await client.query('BEGIN');
+        for (const asset of pending) {
+          const checksum = createHash('sha256').update(asset.bytes).digest('hex');
+          await client.query(
+            'INSERT INTO media_assets (content_item_id, position, mime_type, width, height, byte_size, checksum_sha256, storage_driver, storage_key) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+            [targetContentId, asset.position, asset.mimeType, asset.width, asset.height, asset.bytes.length, checksum, asset.driver, asset.key],
+          );
+          await client.query('DELETE FROM media_storage_intents WHERE id = $1', [asset.intentId]);
+        }
+        await client.query('COMMIT');
+        return { copied: pending.length };
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw error;
+      } finally {
+        client.release();
+      }
+    } catch (error) {
+      await Promise.all(pending.map((asset) =>
+        this.database.query("UPDATE media_storage_intents SET status = 'deleting' WHERE id = $1", [asset.intentId])
+          .catch(() => undefined),
+      ));
+      throw error;
+    }
+  }
+
   async listSlides(contentId: string) {
     const result = await this.database.query<MediaAssetRecord>(
       'SELECT id, content_item_id, position, mime_type, width, height, byte_size, checksum_sha256, storage_driver, storage_key, status FROM media_assets WHERE content_item_id = $1 ORDER BY position ASC',
