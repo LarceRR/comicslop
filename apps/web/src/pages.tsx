@@ -21,7 +21,7 @@ type Delivery = Json & {
   permalink?: string | null;
   externalPostId?: string | null;
 };
-type Distribution = Json & { id: string; contentItemId: string; deliveries?: Delivery[] };
+type Distribution = Json & { id: string; contentItemId: string; contentTitle?: string | null; contentCaption?: string | null; coverAssetId?: string | null; deliveries?: Delivery[] };
 
 const list = (value: unknown): Json[] => Array.isArray(value) ? value as Json[] : [];
 const str = (value: unknown, fallback = '—') => typeof value === 'string' && value.length ? value : fallback;
@@ -410,7 +410,7 @@ export function PublicationsPage() {
       }),
     onSuccess: () => void invalidate(),
   });
-  const all = (data.data ?? []).flatMap((distribution) => (distribution.deliveries ?? []).map((delivery) => ({ ...delivery, contentItemId: distribution.contentItemId })));
+  const all = (data.data ?? []).flatMap((distribution) => (distribution.deliveries ?? []).map((delivery) => ({ ...delivery, contentItemId: distribution.contentItemId, contentTitle: distribution.contentTitle, contentCaption: distribution.contentCaption, coverAssetId: distribution.coverAssetId })));
   const filtered = filter === 'all' ? all : all.filter((delivery) => delivery.status === filter);
   const filters = ['all', 'ready', 'scheduled', 'queued', 'publishing', 'published', 'failed', 'needs_reauth', 'unknown', 'cancelled'];
   const sharedError = schedule.error || publish.error || cancel.error || retry.error || reconcile.error;
@@ -420,8 +420,9 @@ export function PublicationsPage() {
     <MutationError error={sharedError}/>
     {data.isLoading ? <LoadingState rows={3}/> : data.isError ? <ErrorState error={data.error} onRetry={() => void data.refetch()}/> : filtered.length ?
       <div className="publication-list">{filtered.map((delivery) => <article className="publication-row publication-row-expanded" key={String(delivery.id)}>
-        <div className="platform-icon">{delivery.provider.slice(0, 2).toUpperCase()}</div>
-        <div className="publication-main"><strong>{delivery.provider.toUpperCase()} · {String(delivery.contentItemId).slice(0, 8)}</strong>
+        <div className="publication-cover">{delivery.coverAssetId ? <img src={'/api/v1/media/assets/' + String(delivery.coverAssetId)} alt={str(delivery.contentTitle, 'Comic cover')} loading="lazy"/> : <ImageIcon size={20}/>}</div>
+        <div className="publication-main"><strong>{delivery.provider.toUpperCase()} · {str(delivery.contentTitle, String(delivery.contentItemId).slice(0, 8))}</strong>
+          <span>{str(delivery.contentCaption, 'No caption')}</span>
           <span>{delivery.scheduledAt ? 'Scheduled ' + formatDate(delivery.scheduledAt) : delivery.publishedAt ? 'Published ' + formatDate(delivery.publishedAt) : 'Created ' + formatDate(delivery.createdAt)}</span>
           {delivery.lastError ? <span className="error-text">{str(delivery.lastError)}</span> : null}
           {delivery.permalink ? <a href={String(delivery.permalink)} target="_blank" rel="noreferrer" className="text-link"><ExternalLink size={12}/>Open post</a> : null}

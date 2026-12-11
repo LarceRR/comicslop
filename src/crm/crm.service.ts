@@ -440,7 +440,7 @@ export class CrmService {
         for (const event of result.rows) {
           if (closed) break;
           lastId = Math.max(lastId, Number(event.id));
-          const eventName = String(event.event_type).replace(/[^a-zA-Z0-9.-]/g, '.');
+          const eventName = String(event.event_type).replace(/[^a-zA-Z0-9._-]/g, '.');
           response.write(`id: ${String(event.id)}\nevent: ${eventName}\ndata: ${JSON.stringify(event)}\n\n`);
         }
       } catch {

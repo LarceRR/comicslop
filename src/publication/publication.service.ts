@@ -34,6 +34,9 @@ interface DistributionRow {
   status: string;
   created_at: Date;
   updated_at: Date;
+  content_title?: string;
+  content_caption?: string;
+  cover_asset_id?: string | null;
 }
 
 interface DeliveryRow {
@@ -177,7 +180,7 @@ export class PublicationService {
   async listDistributions(limit = 50) {
     const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 100);
     const result = await this.database.query<DistributionRow>(
-      'SELECT id, content_item_id, status, created_at, updated_at FROM distributions ORDER BY created_at DESC LIMIT $1',
+      "SELECT d.id, d.content_item_id, d.status, d.created_at, d.updated_at, c.title AS content_title, c.caption AS content_caption, (SELECT m.id FROM media_assets m WHERE m.content_item_id = c.id AND m.status = 'ready' ORDER BY m.position ASC LIMIT 1) AS cover_asset_id FROM distributions d JOIN content_items c ON c.id = d.content_item_id ORDER BY d.created_at DESC LIMIT $1",
       [safeLimit],
     );
     return Promise.all(result.rows.map((row) => this.serializeDistribution(row)));
@@ -185,7 +188,7 @@ export class PublicationService {
 
   async getDistribution(distributionId: string) {
     const result = await this.database.query<DistributionRow>(
-      'SELECT id, content_item_id, status, created_at, updated_at FROM distributions WHERE id = $1',
+      "SELECT d.id, d.content_item_id, d.status, d.created_at, d.updated_at, c.title AS content_title, c.caption AS content_caption, (SELECT m.id FROM media_assets m WHERE m.content_item_id = c.id AND m.status = 'ready' ORDER BY m.position ASC LIMIT 1) AS cover_asset_id FROM distributions d JOIN content_items c ON c.id = d.content_item_id WHERE d.id = $1",
       [distributionId],
     );
     const distribution = result.rows[0];
@@ -792,6 +795,9 @@ export class PublicationService {
     return {
       id: row.id,
       contentItemId: row.content_item_id,
+      contentTitle: row.content_title ?? null,
+      contentCaption: row.content_caption ?? null,
+      coverAssetId: row.cover_asset_id ?? null,
       status: row.status,
       createdAt: serializeDate(row.created_at),
       updatedAt: serializeDate(row.updated_at),
