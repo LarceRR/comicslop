@@ -134,8 +134,8 @@ describe('platform publication adapters', () => {
     const result = await pending;
 
     expect(result.externalPostId).toBe('instagram-post-1');
-    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/17841400000000000/media');
-    expect(String(fetchMock.mock.calls[2]?.[0])).toContain('/17841400000000000/media_publish');
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('https://graph.facebook.com/v27.0/17841400000000000/media');
+    expect(String(fetchMock.mock.calls[2]?.[0])).toContain('https://graph.facebook.com/v27.0/17841400000000000/media_publish');
   });
 
 
