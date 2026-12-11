@@ -151,6 +151,9 @@ async function main(): Promise<void> {
     if (config.get<string>('MEDIA_DRIVER', 'local') !== 'r2') {
       throw new Error('Instagram smoke publishing requires MEDIA_DRIVER=r2');
     }
+    if ((process.env.GENERATION_SCHEDULER_ENABLED ?? 'true').toLowerCase() !== 'false') {
+      throw new Error('Set GENERATION_SCHEDULER_ENABLED=false in .env and restart the API to prevent scheduled Replicate generation during this test');
+    }
 
     const connected = await pool.query<{ provider: string }>(
       "SELECT provider FROM social_connections WHERE status = 'connected'",
