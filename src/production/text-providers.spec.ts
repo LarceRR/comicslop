@@ -29,7 +29,7 @@ describe('Replicate generation providers', () => {
     await expect(provider.critiqueStory({} as ComicStory)).resolves.toEqual([]);
     expect(replicateConstructor).toHaveBeenCalledWith({ auth: 'test-token' });
     expect(run).toHaveBeenCalledWith('ibm-granite/granite-3.1-8b-instruct', expect.objectContaining({
-      input: expect.objectContaining({ prompt: '{}', max_tokens: 2048 }),
+      input: expect.objectContaining({ prompt: expect.stringContaining('USER:\n{}'), max_tokens: 2048 }),
     }));
   });
 

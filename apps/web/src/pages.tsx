@@ -436,7 +436,6 @@ export function PublicationsPage() {
           {['ready', 'scheduled', 'queued', 'needs_reauth'].includes(delivery.status) && <button className="primary-button" disabled={publish.isPending} onClick={() => setPendingAction({ id: delivery.id, action: 'publish' })}><Send size={14}/>Now</button>}
           {['failed', 'needs_reauth'].includes(delivery.status) && <button className="secondary-button" disabled={retry.isPending} onClick={() => retry.mutate(delivery.id)}><RotateCcw size={14}/>{delivery.status === 'needs_reauth' ? 'Retry after reconnect' : 'Retry'}</button>}
           {['queued', 'scheduled', 'ready', 'needs_reauth'].includes(delivery.status) && <button className="danger-button" disabled={cancel.isPending} onClick={() => setPendingAction({ id: delivery.id, action: 'cancel' })}>Cancel</button>}
-        </div>
         {pendingAction?.id === delivery.id && <ConfirmInline
           title={pendingAction.action === 'publish' ? 'Publish this delivery now?' : 'Cancel this delivery?'}
           description={pendingAction.action === 'publish' ? 'The provider will receive this post immediately. Check the preview and target account before proceeding.' : 'The selected platform delivery will be cancelled. Other platforms are not affected.'}
