@@ -260,7 +260,8 @@ async function main(): Promise<void> {
       throw new Error('R2 preflight expected exactly five publication images');
     }
     for (let slideIndex = 0; slideIndex < publicationSlides.length; slideIndex += 1) {
-      const slide = publicationSlides[slideIndex];\n      if (!slide) throw new Error('R2 publication slide is missing at index ' + String(slideIndex));
+      const slide = publicationSlides[slideIndex];
+      if (!slide) throw new Error('R2 publication slide is missing at index ' + String(slideIndex));
       if (slide.mimeType !== 'image/jpeg' || !slide.publicUrl.startsWith('https://')) {
         throw new Error('R2 preflight found a slide without JPEG format and an HTTPS URL');
       }
