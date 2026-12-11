@@ -3,12 +3,27 @@ import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { Logger, PinoLogger } from 'nestjs-pino';
 import { AppModule } from './app.module';
-import { json } from 'express';
+import { json, static as serveStatic } from 'express';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, { bufferLogs: true, bodyParser: false });
   app.use(json({ limit: '25mb' }));
   const config = app.get(ConfigService);
+  const apiPath = '/' + config.getOrThrow<string>('API_PREFIX').replace(/^\\/+|\\/+$/g, '');
+  const webRoot = join(__dirname, '../public');
+  if (existsSync(webRoot)) {
+    const staticFiles = serveStatic(webRoot, { index: false, fallthrough: true });
+    app.use((request, response, next) => {
+      if (request.path === apiPath || request.path.startsWith(apiPath + '/') || request.path.startsWith('/health/')) return next();
+      staticFiles(request, response, next);
+    });
+    app.use((request, response, next) => {
+      if (request.method !== 'GET' || request.path === apiPath || request.path.startsWith(apiPath + '/') || request.path.startsWith('/health/')) return next();
+      response.sendFile(join(webRoot, 'index.html'), (error) => { if (error) next(error); });
+    });
+  }
   const logger = await app.resolve(PinoLogger);
 
   app.useLogger(app.get(Logger));
