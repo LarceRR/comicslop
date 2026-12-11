@@ -106,7 +106,7 @@ export class PublicationService {
     return this.config.get<'mock' | 'live'>('SOCIAL_PROVIDER_MODE', 'mock');
   }
 
-  async createForContent(contentId: string) {
+  async createForContent(contentId: string, options: { enqueue?: boolean } = {}) {
     const client = await this.database.connect();
     try {
       await client.query('BEGIN');
@@ -152,7 +152,7 @@ export class PublicationService {
         );
         const delivery = inserted.rows[0];
         if (!delivery) throw new Error('Unable to create ' + provider + ' delivery');
-        if (isConnected) {
+        if (isConnected && options.enqueue !== false) {
           await client.query(
             "INSERT INTO job_outbox (event_type, aggregate_id, payload) VALUES ('publication.delivery', $1, $2::jsonb)",
             [delivery.id, JSON.stringify({ deliveryId: delivery.id } satisfies OutboxPayload)],
