@@ -39,6 +39,15 @@ describe('validateEnvironment', () => {
     })).toThrow('OWNER_PASSWORD_HASH');
   });
 
+  it('accepts a numeric Meta Unified Login configuration ID and rejects malformed values', () => {
+    const base = {
+      DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
+      META_LOGIN_CONFIG_ID: '1161482583177982',
+    };
+    expect(() => validateEnvironment(base)).not.toThrow();
+    expect(() => validateEnvironment({ ...base, META_LOGIN_CONFIG_ID: 'not-numeric' })).toThrow('META_LOGIN_CONFIG_ID');
+  });
+
   it('requires complete R2 configuration only when the R2 driver is selected', () => {
     expect(() => validateEnvironment({
       DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
@@ -54,6 +63,7 @@ describe('validateEnvironment', () => {
       DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
       VK_REDIRECT_URI: '',
       INSTAGRAM_REDIRECT_URI: '',
+      META_LOGIN_CONFIG_ID: '',
       MEDIA_PUBLIC_BASE_URL: '',
       R2_ENDPOINT: '',
       OWNER_PASSWORD_HASH: '',
