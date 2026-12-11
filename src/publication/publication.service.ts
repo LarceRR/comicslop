@@ -25,6 +25,7 @@ import {
   type PlatformPublicationAdapter,
   type PublicationProvider,
   type PublicationRequest,
+  type PublicationProgressCallback,
 } from './publication.types';
 
 interface DistributionRow {
@@ -201,7 +202,7 @@ export class PublicationService {
     return this.serializeDelivery(delivery);
   }
 
-  async processDelivery(deliveryId: string): Promise<void> {
+  async processDelivery(deliveryId: string, onProgress?: PublicationProgressCallback): Promise<void> {
     const claimed = await this.database.query<DeliveryRow>(
       "UPDATE publication_deliveries SET status = 'publishing', updated_at = now() WHERE id = $1 AND status = 'queued' RETURNING id, distribution_id, provider, status, idempotency_key, retry_count, next_retry_at, external_post_id, permalink, last_error, published_at, created_at, updated_at",
       [deliveryId],
@@ -265,8 +266,8 @@ export class PublicationService {
         ? await this.social.getCredentials(delivery.provider as SocialProvider)
         : undefined;
       const result = this.mode === 'live'
-        ? await this.withProviderRateLimit(delivery.provider, () => adapter.publish(request, credentials))
-        : await adapter.publish(request, credentials);
+        ? await this.withProviderRateLimit(delivery.provider, () => adapter.publish(request, credentials, onProgress))
+        : await adapter.publish(request, credentials, onProgress);
       await this.database.query(
         "UPDATE publication_attempts SET status = 'succeeded', metadata = $2::jsonb, finished_at = now() WHERE id = $1",
         [attemptId, JSON.stringify(result.metadata)],
