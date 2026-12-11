@@ -3,7 +3,7 @@ import {
   MockInstagramPublicationAdapter,
   VkPublicationAdapter,
 } from './platform-adapters';
-import type { PublicationRequest } from './publication.types';
+import type { PublicationProgressEvent, PublicationRequest } from './publication.types';
 
 function response(payload: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(payload), {
@@ -138,6 +138,44 @@ describe('platform publication adapters', () => {
     expect(String(fetchMock.mock.calls[2]?.[0])).toContain('https://graph.facebook.com/v27.0/17841400000000000/media_publish');
   });
 
+
+  it('reports real Meta container states and confirmed completion progress for carousel publishing', async () => {
+    const fetchMock = jest.spyOn(global, 'fetch');
+    fetchMock
+      .mockResolvedValueOnce(response({ id: 'child-1' }))
+      .mockResolvedValueOnce(response({ status_code: 'IN_PROGRESS', status: 'Processing first slide' }))
+      .mockResolvedValueOnce(response({ status_code: 'FINISHED', status: 'First slide is ready' }))
+      .mockResolvedValueOnce(response({ id: 'child-2' }))
+      .mockResolvedValueOnce(response({ status_code: 'FINISHED', status: 'Second slide is ready' }))
+      .mockResolvedValueOnce(response({ id: 'carousel-1' }))
+      .mockResolvedValueOnce(response({ status_code: 'FINISHED', status: 'Carousel is ready' }))
+      .mockResolvedValueOnce(response({ id: 'instagram-post-progress' }));
+
+    jest.useFakeTimers();
+
+    const events: PublicationProgressEvent[] = [];
+    const adapter = new InstagramPublicationAdapter({
+      get: (key: string) => key === 'META_GRAPH_API_VERSION' ? 'v27.0' : undefined,
+    } as never);
+    const pending = adapter.publish(
+      request(2),
+      { accessToken: 'instagram-owner-token', externalId: '17841400000000000' },
+      (event) => events.push(event),
+    );
+    await jest.advanceTimersByTimeAsync(12_000);
+    const result = await pending;
+
+    expect(result.externalPostId).toBe('instagram-post-progress');
+    expect(events.some((event) =>
+      event.phase === 'processing' && event.item === 'slide' && event.index === 1 && event.status === 'IN_PROGRESS',
+    )).toBe(true);
+    expect(events.filter((event) => event.phase === 'container_ready').map((event) => event.completedContainers))
+      .toEqual([1, 2, 3]);
+    expect(events.some((event) => event.phase === 'processing' && event.item === 'carousel' && event.status === 'FINISHED'))
+      .toBe(true);
+    expect(events.at(-2)?.phase).toBe('publishing');
+    expect(events.at(-1)?.phase).toBe('published');
+  });
 
   it('marks an Instagram media_publish transport timeout as ambiguous', async () => {
     const fetchMock = jest.spyOn(global, 'fetch');
