@@ -120,9 +120,6 @@ export class PublicationService {
       );
       const content = contentResult.rows[0];
       if (!content) throw new NotFoundException('Content item was not found');
-      if (content.status !== 'ready') {
-        throw new ConflictException('Only a content item that passed production QA can be distributed');
-      }
       const existing = await client.query<DistributionRow>(
         'SELECT id, content_item_id, status, created_at, updated_at FROM distributions WHERE content_item_id = $1',
         [contentId],
@@ -130,6 +127,9 @@ export class PublicationService {
       if (existing.rows[0]) {
         await client.query('COMMIT');
         return this.getDistribution(existing.rows[0].id);
+      }
+      if (content.status !== 'ready') {
+        throw new ConflictException('Only a content item that passed production QA can be distributed');
       }
 
       const insertedDistribution = await client.query<DistributionRow>(
@@ -232,8 +232,8 @@ export class PublicationService {
         [delivery.distribution_id],
       );
       const content = contentResult.rows[0];
-      if (!content || content.status !== 'ready') {
-        throw new PublicationAdapterError('Content item is no longer ready for publication', 'permanent');
+      if (!content || content.status === 'draft' || content.status === 'archived') {
+        throw new PublicationAdapterError('Draft or archived content cannot be published', 'permanent');
       }
 
       let slides: PublicationRequest['media'];

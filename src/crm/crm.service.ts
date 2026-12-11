@@ -147,13 +147,42 @@ export class CrmService {
   }
 
   async contentArchive(id: string) {
-    const result = await this.database.query(
-      "UPDATE content_items SET status = 'archived', updated_at = now() WHERE id = $1 AND status <> 'archived' RETURNING *",
-      [id],
-    );
-    if (!result.rows[0]) throw new NotFoundException('Content item was not found or is already archived');
-    await this.audit('content.archived', 'content', id, {});
-    return result.rows[0];
+    const client = await this.database.connect();
+    try {
+      await client.query('BEGIN');
+      const content = await client.query<{ id: string; status: string }>(
+        'SELECT id, status FROM content_items WHERE id = $1 FOR UPDATE',
+        [id],
+      );
+      if (!content.rows[0]) throw new NotFoundException('Content item was not found');
+      if (content.rows[0].status === 'archived') {
+        throw new ConflictException('Content item is already archived');
+      }
+      const pending = await client.query<{ id: string; status: string }>(
+        "SELECT pd.id, pd.status FROM publication_deliveries pd JOIN distributions d ON d.id = pd.distribution_id WHERE d.content_item_id = $1 AND pd.status IN ('ready', 'queued', 'scheduled', 'publishing', 'unknown', 'needs_reauth') LIMIT 1 FOR UPDATE OF pd",
+        [id],
+      );
+      if (pending.rows[0]) {
+        throw new ConflictException(
+          'Cancel or reconcile outstanding publication delivery ' + pending.rows[0].id + ' (' + pending.rows[0].status + ') before archiving this content',
+        );
+      }
+      const result = await client.query(
+        "UPDATE content_items SET status = 'archived', updated_at = now() WHERE id = $1 RETURNING *",
+        [id],
+      );
+      await client.query(
+        'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
+        ['content.archived', 'content', id, JSON.stringify({ previousStatus: content.rows[0].status })],
+      );
+      await client.query('COMMIT');
+      return result.rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async contentDuplicate(id: string) {
