@@ -69,7 +69,7 @@ The Instagram smoke test does not call Replicate and does not create a generatio
 
 1. In .env set SOCIAL_PROVIDER_MODE=live, MEDIA_DRIVER=r2 and GENERATION_SCHEDULER_ENABLED=false. Restart the API so its publication worker uses live mode and the scheduler cannot spend Replicate credits.
 2. Run `npm run instagram:smoke`. This validates the stored token against the connected @comicslop account and updates last_validated_at. It does not upload media or publish a post.
-3. To explicitly publish the test carousel, run `npm run instagram:smoke -- --confirm-publish`. The script creates five static 1080x1350 JPEGs, uploads them to R2, verifies all five public HTTPS URLs, then publishes one five-image carousel to the expected @comicslop account.
+3. To explicitly publish the test carousel, run `npm run instagram:smoke -- --confirm-publish`. The script creates five static 1080x1350 JPEGs, uploads them to R2, verifies all five public HTTPS URLs, then publishes one five-image carousel to the expected @comicslop account. The CLI shows a live stage-based progress bar for R2 upload/URL verification, each Meta media container, carousel processing and final publish. Meta reports container states rather than a precise percentage, so the bar represents completed pipeline stages, not Meta's internal progress.
 4. The script refuses to publish if another social destination is connected. Replicate is not called. The resulting technical post is public and must be deleted manually from Instagram when finished.
 5. Inspect the distribution and delivery status in GET /api/v1/publications/distributions after restarting the API if needed.
 
