@@ -52,7 +52,7 @@ export class DeterministicTextGenerationProvider implements TextGenerationProvid
         {
           order: 2,
           panels: [
-            { order: 1, location: 'Station window', time: 'Late afternoon', actorIds: ['mira', 'keeper'], action: 'Mira walks to the station window and shows the engraving to the keeper.', reaction: 'The keeper recognizes the initials and looks toward the gate.', dialogue: [{ speakerId: 'keeper', text: 'I know who this belongs to.' }], caption: 'A familiar engraving.', cause: 'Mira asks the keeper whether the initials are familiar.', effect: 'The keeper identifies the passenger who lost the clock.', transition: 'Mira crosses the platform to the nearby station window while keeping the clock in her hand.', visibleObjects: ['brass clock', 'station window'], objectChanges: [{ objectId: 'station window', change: 'introduced', explanation: 'The next scene moves to the station window where the keeper works.' }], interactions: [{ kind: 'none', consent: true, description: '' }], outcome: 'The keeper points Mira toward the passenger near the gate.', visualDescription: 'Mira shows the same pocket clock to the keeper at the station window.' },
+            { order: 1, location: 'Station window', time: 'Late afternoon', actorIds: ['mira', 'keeper'], action: 'Mira walks to the station window and shows the engraving to the keeper.', reaction: 'The keeper recognizes the initials and looks toward the gate.', dialogue: [{ speakerId: 'keeper', text: 'I know who this belongs to.' }], caption: 'A familiar engraving.', cause: 'Mira asks the keeper whether the initials are familiar.', effect: 'The keeper identifies the passenger who lost the clock.', transition: 'Mira crosses the platform to the nearby station window while keeping the clock in her hand.', visibleObjects: ['brass clock', 'station window'], objectChanges: [{ objectId: 'platform bench', change: 'removed', explanation: 'Mira has left the bench and moved to the station window.' }, { objectId: 'station window', change: 'introduced', explanation: 'The next scene moves to the station window where the keeper works.' }], interactions: [{ kind: 'none', consent: true, description: '' }], outcome: 'The keeper points Mira toward the passenger near the gate.', visualDescription: 'Mira shows the same pocket clock to the keeper at the station window.' },
             { order: 2, location: 'Station window', time: 'Late afternoon', actorIds: ['mira', 'keeper'], action: 'The keeper explains that a passenger asked about the clock only moments earlier.', reaction: 'Mira looks toward the gate with renewed urgency.', dialogue: [{ speakerId: 'mira', text: 'Then maybe I can still catch them.' }], caption: '', cause: 'The keeper recognizes the initials and remembers the passenger.', effect: 'Mira learns that the owner is still inside the station.', transition: 'The keeper points across the same concourse toward the exit gate.', visibleObjects: ['brass clock', 'station window'], objectChanges: [], interactions: [{ kind: 'none', consent: true, description: '' }], outcome: 'Mira and the keeper leave together for the gate.', visualDescription: 'The keeper points toward the gate as Mira holds the clock tightly.' },
           ],
         },
@@ -90,14 +90,9 @@ export class DeterministicTextGenerationProvider implements TextGenerationProvid
   }
 }
 
-const FIXTURE_PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l3sAAAAASUVORK5CYII=',
-  'base64',
-);
-
 export class DeterministicImageGenerationProvider implements ImageGenerationProvider {
   async generateImage(): Promise<GeneratedImage> {
-    const bytes = await sharp(FIXTURE_PNG).resize(1024, 1792).png().toBuffer();
+    const bytes = await sharp({ create: { width: 16, height: 9, channels: 3, background: { r: 245, g: 220, b: 180 } } }).resize(1024, 1792).png().toBuffer();
     return { bytes, mimeType: 'image/png' };
   }
 }

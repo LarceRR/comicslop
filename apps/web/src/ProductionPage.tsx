@@ -102,7 +102,8 @@ export function ProductionPage() {
   const hasContentStory = !!run?.story;
   const stageNames = definitions.map((stage) => stage.id);
   const currentIndex = stageNames.indexOf(String(run?.currentStage ?? ''));
-  const step = currentIndex >= 0 ? currentIndex : awaiting ? 3 : ready ? 4 : 0;
+  const stageName = String(run?.currentStage ?? '');
+  const step = currentIndex >= 0 ? currentIndex : stageName.startsWith('editorial_review') || stageName === 'image_prompt_engineering' || awaiting ? 2 : stageName.startsWith('image_generation') || stageName === 'visual_qa' || ready ? 3 : 0;
   const scoreLabels: Record<string, string> = { hook: 'Hook', storyDevelopment: 'Развитие', plotTurn: 'Поворот', logic: 'Логика', transitions: 'Переходы', characterConsistency: 'Персонажи', ending: 'Финал', visualClarity: 'Визуальная ясность' };
 
   const updateStage = (stage: StageId, checked: boolean) => changeSettings.mutate({ ...enabled, [stage]: checked });

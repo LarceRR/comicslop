@@ -28,6 +28,24 @@ export class StoryQualityService {
       }
     }
 
+    story.slides.forEach((slide, index) => {
+      if (slide.order !== index + 1) {
+        diagnostics.push({
+          code: 'slide_order_gap',
+          severity: 'blocking',
+          slideOrder: slide.order,
+          message: 'Slides must be contiguous and ordered from 1.',
+        });
+      }
+      if (slide.panels[0].order !== 1 || slide.panels[1].order !== 2) {
+        diagnostics.push({
+          code: 'panel_order_invalid',
+          severity: 'blocking',
+          slideOrder: slide.order,
+          message: 'Every slide must contain upper panel 1 followed by lower panel 2.',
+        });
+      }
+    });
     const panels = story.slides.flatMap((slide) => slide.panels.map((panel) => ({ slideOrder: slide.order, panel })));
     panels.forEach(({ slideOrder, panel }, index) => {
       for (const actorId of panel.actorIds) {
@@ -139,6 +157,10 @@ export class StoryQualityService {
       });
     }
     return diagnostics;
+  }
+
+  isPublishable(diagnostics: ReviewDiagnostic[]): boolean {
+    return !diagnostics.some((diagnostic) => diagnostic.severity === 'blocking');
   }
 
   meetsEditorialThreshold(scores: EditorialScoreCard, diagnostics: ReviewDiagnostic[]): boolean {
