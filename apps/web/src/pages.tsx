@@ -667,8 +667,16 @@ export function ConnectionsPage() {
         return <article className="account-card" key={provider}>
           <div className="account-heading"><div className="platform-icon">{provider === 'instagram' ? 'IG' : 'VK'}</div><div><strong>{provider === 'instagram' ? 'Instagram' : 'VK'}</strong><span>{connection ? str(connection.displayName) : 'Not connected'}</span></div></div>
           <StatusBadge status={str(connection?.status, 'disconnected')}/>
-          {connection && <dl><div><dt>Account ID</dt><dd>{str(connection.externalId)}</dd></div><div><dt>Scopes</dt><dd>{Array.isArray(connection.scopes) ? connection.scopes.join(', ') : 'Not reported'}</dd></div><div><dt>Connected</dt><dd>{formatDate(connection.connectedAt)}</dd></div><div><dt>Token expires</dt><dd>{formatDate(connection.tokenExpiresAt)}</dd></div><div><dt>Last validation</dt><dd>{formatDate(connection.lastValidatedAt)}</dd></div></dl>}
-          <div className="card-actions"><button className="primary-button" disabled={connect.isPending} onClick={() => connect.mutate({ provider, replace: Boolean(connection) })}>{connection ? 'Reconnect / replace' : 'Connect account'}</button>
+          {connection && <dl className="connection-details">
+            <div><dt>Account ID</dt><dd className="connection-value">{str(connection.externalId)}</dd></div>
+            <div className="connection-scopes"><dt>Granted permissions</dt><dd>{Array.isArray(connection.scopes) && connection.scopes.length
+              ? <div className="scope-list">{connection.scopes.map((scope) => <span className="scope-chip" key={scope}>{scope}</span>)}</div>
+              : <span className="scope-empty">Meta did not return token permissions</span>}</dd></div>
+            <div><dt>Connected</dt><dd>{formatDate(connection.connectedAt)}</dd></div>
+            <div><dt>Token expires</dt><dd>{formatDate(connection.tokenExpiresAt)}</dd></div>
+            <div><dt>Last validation</dt><dd>{formatDate(connection.lastValidatedAt)}</dd></div>
+          </dl>}
+          <div className="card-actions connection-actions"><button className="primary-button" disabled={connect.isPending} onClick={() => connect.mutate({ provider, replace: Boolean(connection) })}>{connection ? 'Reconnect account' : 'Connect account'}</button>
             {connection && <button className="danger-button" disabled={disconnect.isPending} onClick={() => setConfirmDisconnect(provider)}>Disconnect</button>}</div>
           {confirmDisconnect === provider && <ConfirmInline title={'Disconnect ' + provider + '?'} description="This removes the stored credentials and may leave pending deliveries unable to publish until reconnected." onCancel={() => setConfirmDisconnect('')} onConfirm={() => { disconnect.mutate(provider); setConfirmDisconnect(''); }} busy={disconnect.isPending} confirmLabel="Disconnect"/>}
         </article>;
