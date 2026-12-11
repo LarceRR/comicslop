@@ -1,4 +1,4 @@
-import { Controller, Delete, Get, Inject, Param, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { BadRequestException, Controller, Delete, Get, Inject, Param, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { OwnerSessionGuard } from '../owner/owner-session.guard';
 import type { OwnerRequest } from '../owner/owner-session.guard';
@@ -54,7 +54,7 @@ export class SocialController {
   @Post(':provider/permissions/refresh')
   refreshPermissions(@Param('provider') provider: SocialProvider) {
     if (provider !== 'instagram') {
-      throw new Error('Permission introspection is only supported for Instagram');
+      throw new BadRequestException('Permission introspection is only supported for Instagram');
     }
     return this.connections.refreshInstagramPermissions();
   }
