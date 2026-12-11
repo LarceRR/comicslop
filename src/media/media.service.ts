@@ -242,7 +242,7 @@ export class MediaService {
     }
   }
 
-  async reorderSlides(contentId: string, assetIds: string[]): Promise<{ slides: Awaited<ReturnType<MediaService['listSlides']>> }> {
+  async reorderSlides(contentId: string, assetIds: string[]) {
     if (!Array.isArray(assetIds) || assetIds.length > 50 || assetIds.some((id) =>
       typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id),
     )) {
