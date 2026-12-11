@@ -1,11 +1,19 @@
 import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Pool } from 'pg';
+import sharp from 'sharp';
 import { DATABASE_POOL } from '../infrastructure/database/database.constants';
-import { comicStorySchema, reviewDiagnosticsSchema } from './story.schema';
 import Replicate from 'replicate';
+import {
+  comicDraftSchema,
+  comicIdeaSchema,
+  comicStorySchema,
+  editorialReviewSchema,
+  imagePromptsSchema,
+} from './story.schema';
 import type {
-  ComicStory,
+  ComicDraft,
+  ComicIdea,
   GeneratedImage,
   GenerationPromptContext,
   ImageGenerationProvider,
@@ -14,27 +22,43 @@ import type {
 } from './production.types';
 import { inspectImage } from '../media/media.service';
 
-export const STORY_PROMPT_VERSION = 'comic-story-v1';
-
-const STORY_INSTRUCTIONS = [
-  'Create an original short comic story as strict JSON.',
-  'Required JSON keys: title, caption, premise, characters, panels.',
-  'Use 3 to 10 panels. Character objects: id, name, goal, traits.',
-  'Each panel must have: order (1-based), location, time, actorIds, action, reaction, dialogue, caption, cause, effect, transition, visibleObjects, objectChanges, interactions, imagePrompt, outcome.',
-  'objectChanges contains objectId, change (introduced, removed, handed_over, consumed, recovered, used), explanation.',
-  'interactions contain kind (none, physical_contact, privacy, personal_data, intimate), consent (boolean), description.',
-  'Every action must have an understandable motivation, cause and consequence.',
-  'Explain every location/time transition with a concrete movement or event.',
-  'Keep visible object continuity: explicitly introduce, remove, transfer or consume objects.',
-  'Respect consent, privacy and personal boundaries. Do not depict non-consensual contact or privacy violations as acceptable.',
-  'Keep characters, clothing and props visually consistent across imagePrompt values.',
-  'Do not omit intermediate actions necessary to understand the plot.',
+const IDEA_INSTRUCTIONS = [
+  'You are a social-comic idea strategist.',
+  'Invent one original, specific, human and emotionally resonant social-comic idea. Choose freely among everyday life, sadness, nostalgia, generational differences, family, friendship, injustice, social conflict, hurt, kindness, solidarity, or a hopeful moment.',
+  'Avoid generic moralizing, cliches, rage bait, stereotypes and copied viral plots. Prefer a recognizable situation with a concrete human contradiction.',
+  'Return strict JSON only with: topic, audience, emotionalTone, hook, conflict, coreMessage, sharePotential.',
+  'Do not write slides or image prompts yet.',
 ].join(' ');
 
-const CRITIQUE_INSTRUCTIONS =
-  'Review comic continuity. Return JSON with a diagnostics array; each diagnostic has code, severity (warning or blocking), message, and optional panelOrder. Focus on causal continuity, motivations, intermediate actions, spatial/time transitions, object continuity, consent/social boundaries and character reactions. Do not flag stylistic preferences.';
-const REVISION_INSTRUCTIONS =
-  STORY_INSTRUCTIONS + ' Revise the supplied story to resolve every blocking diagnostic while preserving its premise and characters.';
+const STORY_INSTRUCTIONS = [
+  'You are an experienced comic screenwriter.',
+  'Expand the supplied idea into a complete, emotionally coherent comic of 3 to 6 slides. Every slide MUST contain exactly two panels: panel 1 is the upper panel and panel 2 is the lower panel.',
+  'Return strict JSON only: title, caption, premise, intendedEmotion, characters, visualBible, slides.',
+  'Every character must have id, name, goal, traits, appearance and clothing. Keep ids stable.',
+  'visualBible must define artStyle, palette, mood, composition and renderingRules.',
+  'Each slide has order and panels. Each panel has order (1 or 2), location, time, actorIds, action, reaction, dialogue (array of {speakerId,text}), caption, cause, effect, transition, visibleObjects, objectChanges, interactions, outcome, visualDescription.',
+  'Make every event causally connected. Do not skip intermediate actions, motivations or object handoffs. Explain changes of place or time. Ensure every line of dialogue belongs to a character actually present.',
+  'Build a compelling first-slide hook, progressive development, a believable turn and a satisfying ending. Keep the story drawable as exactly two clear images within each 9:16 slide.',
+  'Do not include image prompts. Do not describe more than six slides. Return valid JSON without markdown fences.',
+].join(' ');
+
+const EDITOR_INSTRUCTIONS = [
+  'You are the chief editor of a professional social-comic studio. Do not rubber-stamp a weak story.',
+  'Audit the hook, story development, plot turn, cause and effect, logic, transitions, motivations, character consistency, object continuity, clarity of two-panel composition, natural dialogue and emotional ending.',
+  'You MUST return a corrected complete story in the same schema even when the input is already strong. Improve weak elements, remove contradictions, fill missing causal links and rewrite unnatural dialogue.',
+  'Score hook, storyDevelopment, plotTurn, logic, transitions, characterConsistency, ending and visualClarity from 0 to 10. A score of 8 means good and publishable; do not inflate scores.',
+  'Return diagnostics with code, severity (warning or blocking), message, and optional slideOrder/panelOrder. Any unresolved logical break, missing motivation, unexplained transition, inconsistent character/object, malformed panel or weak hook/ending is blocking.',
+  'Return strict JSON only: story, scores, diagnostics, editorialNotes. No markdown fences.',
+].join(' ');
+
+const IMAGE_PROMPT_INSTRUCTIONS = [
+  'You are a senior comic storyboard artist and image-prompt engineer.',
+  'Convert the approved story and visual bible into one self-contained image prompt for EACH slide. Return strict JSON only with slides: [{order,prompt}]. Do not change the story or invent events.',
+  'Each prompt must instruct a single vertical 9:16 finished comic page containing EXACTLY TWO stacked panels: upper panel shows slide panel 1, lower panel shows slide panel 2. Make the horizontal division visually clear and keep both panels fully inside the image.',
+  'Include precise art style, palette, mood, environment, lighting, character appearance and clothing, posture, facial expression, camera angle, composition, foreground/background, continuity with the previous slide, and exact speech balloon placement. Include the exact Russian dialogue and speaker association from the script; do not paraphrase dialogue.',
+  'Describe the upper and lower panel separately, including the action and reaction. Reserve safe space for speech bubbles without obscuring faces or important action. No title card, no extra panels, no third strip, no watermark, no UI, no logo.',
+  'Each prompt must be detailed, production-ready and self-contained. Return exactly as many prompts as there are slides, in contiguous order. Return valid JSON only.',
+].join(' ');
 
 interface ActivePromptRow {
   prompt_id: string;
@@ -77,7 +101,7 @@ async function startPromptExecution(
       actualPrompt,
       model,
       JSON.stringify(variables),
-      JSON.stringify({ ...parameters, outcome: 'running' }),
+      JSON.stringify(parameters),
       context ? context.generationRunId + ':' + context.stage : null,
     ],
   );
@@ -131,34 +155,46 @@ export class ReplicateTextGenerationProvider implements TextGenerationProvider {
     @Inject(DATABASE_POOL) private readonly database: Pool,
   ) {}
 
-  async generateStory(brief: string, context?: GenerationPromptContext): Promise<ComicStory> {
-    const content = await this.complete('Story generation', STORY_INSTRUCTIONS, 'Comic brief:\n' + brief, 4096, { brief }, context);
-    return comicStorySchema.parse(extractJson(content));
+  async generateIdea(brief: string, context?: GenerationPromptContext): Promise<ComicIdea> {
+    const content = await this.complete('Idea generation', IDEA_INSTRUCTIONS, 'Creative brief:\n' + brief, 1800, { brief }, context);
+    return comicIdeaSchema.parse(extractJson(content));
   }
 
-  async critiqueStory(story: ComicStory, context?: GenerationPromptContext): Promise<ReviewDiagnostic[]> {
-    const content = await this.complete('Story critique', CRITIQUE_INSTRUCTIONS, JSON.stringify(story), 2048, { story }, context);
-    const value = extractJson(content);
-    if (typeof value !== 'object' || value === null || !('diagnostics' in value)) {
-      throw new Error('Replicate critic returned no diagnostics array');
-    }
-    return reviewDiagnosticsSchema.parse(value.diagnostics);
+  async developStory(idea: ComicIdea, context?: GenerationPromptContext): Promise<ComicDraft> {
+    const content = await this.complete('Story development', STORY_INSTRUCTIONS, 'Approved concept:\n' + JSON.stringify(idea), 7000, { idea }, context);
+    return comicDraftSchema.parse(extractJson(content));
   }
 
-  async reviseStory(
-    story: ComicStory,
+  async reviewAndImproveStory(
+    story: ComicDraft,
     diagnostics: ReviewDiagnostic[],
     context?: GenerationPromptContext,
-  ): Promise<ComicStory> {
+  ) {
     const content = await this.complete(
-      'Story revision',
-      REVISION_INSTRUCTIONS,
-      JSON.stringify({ story, diagnostics }),
-      4096,
+      'Editorial review',
+      EDITOR_INSTRUCTIONS,
+      JSON.stringify({ story, previousDiagnostics: diagnostics }),
+      8000,
       { story, diagnostics },
       context,
     );
-    return comicStorySchema.parse(extractJson(content));
+    return editorialReviewSchema.parse(extractJson(content));
+  }
+
+  async createImagePrompts(story: ComicDraft, context?: GenerationPromptContext) {
+    const content = await this.complete(
+      'Image prompt engineering',
+      IMAGE_PROMPT_INSTRUCTIONS,
+      JSON.stringify(story),
+      9000,
+      { story },
+      context,
+    );
+    const value = imagePromptsSchema.parse(extractJson(content));
+    if (value.slides.length !== story.slides.length || value.slides.some((slide, index) => slide.order !== index + 1)) {
+      throw new Error('Prompt engineer must return one ordered image prompt per comic slide');
+    }
+    return value.slides;
   }
 
   private async complete(
@@ -173,7 +209,7 @@ export class ReplicateTextGenerationProvider implements TextGenerationProvider {
     const template = await activePrompt(this.database, category);
     const systemPrompt = template ? renderTemplate(template.prompt_text, variables) : fallbackInstructions;
     const model = (template?.model?.trim() || defaultModel) as Parameters<Replicate['run']>[0];
-    const parameters = { temperature: 0.6, max_tokens: maxTokens, min_tokens: 0, top_p: 0.9, top_k: 50 };
+    const parameters = { temperature: 0.55, max_tokens: maxTokens, min_tokens: 0, top_p: 0.9, top_k: 50 };
     const actualPrompt = 'SYSTEM:\n' + systemPrompt + '\n\nUSER:\n' + prompt;
     const executionId = template
       ? await startPromptExecution(this.database, template, model, actualPrompt, variables, parameters, context)
@@ -182,7 +218,7 @@ export class ReplicateTextGenerationProvider implements TextGenerationProvider {
     try {
       const output: unknown = await this.getClient().run(model, {
         input: { prompt: actualPrompt, ...parameters },
-        wait: { mode: 'block', interval: 1_000, timeout: 180_000 },
+        wait: { mode: 'block', interval: 1_000, timeout: 240_000 },
       });
       await finishPromptExecution(this.database, executionId, startedAt, 'completed');
       return outputText(output);
@@ -195,7 +231,7 @@ export class ReplicateTextGenerationProvider implements TextGenerationProvider {
   private getClient(): Replicate {
     if (this.client) return this.client;
     const token = this.config.get<string>('REPLICATE_API_TOKEN');
-    if (!token) throw new ServiceUnavailableException('REPLICATE_API_TOKEN is required to generate comic text. Add it to the application environment.');
+    if (!token) throw new ServiceUnavailableException('REPLICATE_API_TOKEN is required to generate comic text.');
     this.client = new Replicate({ auth: token });
     return this.client;
   }
@@ -210,14 +246,11 @@ export class ReplicateImageGenerationProvider implements ImageGenerationProvider
   ) {}
 
   async generateImage(prompt: string, context?: GenerationPromptContext): Promise<GeneratedImage> {
-    const defaultModel = this.config.get<string>('REPLICATE_IMAGE_MODEL', 'kwaivgi/kling-v4-image');
+    const model = (this.config.get<string>('REPLICATE_IMAGE_MODEL', 'kwaivgi/kling-v4-image')) as Parameters<Replicate['run']>[0];
     const template = await activePrompt(this.database, 'Image generation');
     const imagePrompt = template ? renderTemplate(template.prompt_text, { image_prompt: prompt }) : prompt;
-    const finalPrompt = imagePrompt.includes(prompt) ? imagePrompt : imagePrompt + '\n\nVisual prompt: ' + prompt;
-    const model = (template?.model?.trim() || defaultModel) as Parameters<Replicate['run']>[0];
-    const resolution = this.config.get<'2k'>('REPLICATE_IMAGE_RESOLUTION', '2k');
-    const aspectRatio = this.config.get<string>('REPLICATE_IMAGE_ASPECT_RATIO', 'auto');
-    const parameters = { result_type: 'single', num_images: 1, resolution, aspect_ratio: aspectRatio };
+    const finalPrompt = imagePrompt.includes(prompt) ? imagePrompt : imagePrompt + '\n\nVisual direction: ' + prompt;
+    const parameters = { result_type: 'single', num_images: 1, resolution: '2k', aspect_ratio: '9:16' };
     const executionId = template
       ? await startPromptExecution(this.database, template, model, finalPrompt, { image_prompt: prompt }, parameters, context)
       : undefined;
@@ -231,11 +264,15 @@ export class ReplicateImageGenerationProvider implements ImageGenerationProvider
       if (typeof first !== 'object' || first === null || !('blob' in first) || typeof first.blob !== 'function') {
         throw new Error('Kling returned no downloadable image file');
       }
-      const blob = await first.blob();
-      const bytes = Buffer.from(await blob.arrayBuffer());
-      const metadata = inspectImage(bytes);
+      const blob = await (first.blob as () => Promise<Blob>)();
+      const rawBytes = Buffer.from(await blob.arrayBuffer());
+      const metadata = inspectImage(rawBytes);
+      const bytes = await sharp(rawBytes)
+        .resize(1024, 1792, { fit: 'cover', position: 'centre' })
+        .png()
+        .toBuffer();
       await finishPromptExecution(this.database, executionId, startedAt, 'completed');
-      return { bytes, mimeType: metadata.mimeType };
+      return { bytes, mimeType: 'image/png' };
     } catch (error) {
       await finishPromptExecution(this.database, executionId, startedAt, 'failed');
       throw error;
@@ -245,7 +282,7 @@ export class ReplicateImageGenerationProvider implements ImageGenerationProvider
   private getClient(): Replicate {
     if (this.client) return this.client;
     const token = this.config.get<string>('REPLICATE_API_TOKEN');
-    if (!token) throw new ServiceUnavailableException('REPLICATE_API_TOKEN is required to generate comic images. Add it to the application environment.');
+    if (!token) throw new ServiceUnavailableException('REPLICATE_API_TOKEN is required to generate comic images.');
     this.client = new Replicate({ auth: token });
     return this.client;
   }
