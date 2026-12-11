@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { Pool } from 'pg';
 import { DATABASE_POOL } from '../infrastructure/database/database.constants';
@@ -41,7 +41,7 @@ export class CrmService {
       [providers],
     );
     const row = result.rows[0];
-    if (!row) throw new ConflictException('Publication preferences could not be saved');
+    if (!row) throw new InternalServerErrorException('Publication preferences could not be updated');
     await this.audit('settings.publication_updated', 'owner_preferences', '1', { defaultProviders: row.default_providers });
     return {
       defaultProviders: row.default_providers,
