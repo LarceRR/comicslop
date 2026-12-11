@@ -103,8 +103,7 @@ function AppShell({ children }: { children: ReactNode }) {
   const notifications = useQuery({
     queryKey: ['notifications'],
     queryFn: () => api<Notification[]>('/api/v1/notifications?limit=30'),
-    enabled: notificationsOpen,
-    refetchInterval: notificationsOpen ? 30_000 : false,
+    refetchInterval: 30_000,
   });
   const markRead = useMutation({
     mutationFn: (id: string) => api<Json>('/api/v1/notifications/' + id + '/read', { method: 'POST' }),
