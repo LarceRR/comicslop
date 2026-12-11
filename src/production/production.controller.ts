@@ -6,6 +6,7 @@ import {
   Inject,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   UseGuards,
@@ -17,6 +18,16 @@ import { ProductionService } from './production.service';
 @UseGuards(OwnerSessionGuard)
 export class ProductionController {
   constructor(@Inject(ProductionService) private readonly production: ProductionService) {}
+
+  @Get('pipeline-settings')
+  pipelineSettings() {
+    return this.production.getPipelineSettings();
+  }
+
+  @Patch('pipeline-settings')
+  updatePipelineSettings(@Body() body: unknown) {
+    return this.production.updatePipelineSettings(body);
+  }
 
   @Post('runs')
   create(
@@ -38,6 +49,21 @@ export class ProductionController {
   @Get('runs/:id')
   get(@Param('id', new ParseUUIDPipe()) runId: string) {
     return this.production.getRun(runId);
+  }
+
+  @Post('runs/:id/pause')
+  pause(@Param('id', new ParseUUIDPipe()) runId: string) {
+    return this.production.pauseRun(runId);
+  }
+
+  @Post('runs/:id/resume')
+  resume(@Param('id', new ParseUUIDPipe()) runId: string) {
+    return this.production.resumeRun(runId);
+  }
+
+  @Post('runs/:id/approve')
+  approve(@Param('id', new ParseUUIDPipe()) runId: string) {
+    return this.production.approveRun(runId);
   }
 
   @Post('runs/:id/retry')
