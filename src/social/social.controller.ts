@@ -1,4 +1,5 @@
-import { Controller, Delete, Get, Inject, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Controller, Delete, Get, Inject, Param, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
 import { OwnerSessionGuard } from '../owner/owner-session.guard';
 import type { OwnerRequest } from '../owner/owner-session.guard';
 import { SocialConnectionsService } from './social-connections.service';
@@ -24,13 +25,30 @@ export class SocialController {
   }
 
   @Get(':provider/oauth/callback')
-  callback(
+  async callback(
     @Param('provider') provider: SocialProvider,
     @Req() request: OwnerRequest,
-    @Query('code') code: string,
-    @Query('state') state: string,
+    @Res() response: Response,
+    @Query('code') code?: string,
+    @Query('state') state?: string,
+    @Query('error') providerError?: string,
   ) {
-    return this.connections.completeOAuth(provider, request.ownerSessionHash as string, code, state);
+    const result = (status: 'connected' | 'failed') =>
+      '/connections?oauth=' + status + '&provider=' + encodeURIComponent(provider);
+    try {
+      if (providerError || !code || !state) {
+        return response.redirect(303, result('failed'));
+      }
+      await this.connections.completeOAuth(
+        provider,
+        request.ownerSessionHash as string,
+        code,
+        state,
+      );
+      return response.redirect(303, result('connected'));
+    } catch {
+      return response.redirect(303, result('failed'));
+    }
   }
 
   @Delete(':provider')

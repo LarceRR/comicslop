@@ -632,7 +632,22 @@ export function CalendarPage() {
 }
 export function ConnectionsPage() {
   const [confirmDisconnect, setConfirmDisconnect] = useState('');
+  const [oauthMessage, setOauthMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
+  useEffect(() => {
+    const result = searchParams.get('oauth');
+    if (!result) return;
+    const provider = searchParams.get('provider')?.toUpperCase() ?? 'SOCIAL';
+    setOauthMessage(result === 'connected'
+      ? { type: 'success', text: provider + ' account connected successfully.' }
+      : { type: 'error', text: provider + ' connection was not completed. Check the provider permissions and try again.' });
+    if (result === 'connected') void queryClient.invalidateQueries({ queryKey: ['connections'] });
+    const next = new URLSearchParams(searchParams);
+    next.delete('oauth');
+    next.delete('provider');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams, queryClient]);
   const connections = useQuery({ queryKey: ['connections'], queryFn: () => api<Json[]>('/api/v1/connections') });
   const connect = useMutation({
     mutationFn: async (input: { provider: string; replace: boolean }) => api<{ authorizationUrl: string }>('/api/v1/connections/' + input.provider + '/oauth/start' + (input.replace ? '?replace=true' : ''), { method: 'POST' }),
@@ -644,6 +659,7 @@ export function ConnectionsPage() {
   });
   return <>
     <PageHeader title="Connections" description="Social publishing accounts and OAuth permissions"/>
+    {oauthMessage && <div className={oauthMessage.type === 'success' ? 'inline-success' : 'inline-error'} role="status">{oauthMessage.text}</div>}
     <MutationError error={connect.error || disconnect.error}/>
     {connections.isLoading ? <LoadingState rows={2}/> : connections.isError ? <ErrorState error={connections.error} onRetry={() => void connections.refetch()}/> : <>
       <div className="card-grid">{['instagram', 'vk'].map((provider) => {
