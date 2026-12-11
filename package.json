@@ -27,7 +27,8 @@
     "db:migrate:dev": "tsx src/infrastructure/database/migrate.ts",
     "security:rotate-token-key": "tsx src/scripts/rotate-social-token-key.ts",
     "env:migrate-replicate": "node scripts/migrate-replicate-env.mjs",
-    "storage:check": "tsx scripts/check-r2-storage.ts"
+    "storage:check": "tsx scripts/check-r2-storage.ts",
+    "instagram:smoke": "tsx scripts/instagram-smoke-test.ts"
   },
   "dependencies": {
     "@nestjs/common": "12.5.0",
