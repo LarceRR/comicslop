@@ -450,10 +450,11 @@ export class ProductionService {
     if (!run) return;
 
     try {
-      const enabled = (await this.getPipelineSettings()).enabledStages;
+      let enabled = (await this.getPipelineSettings()).enabledStages;
       let idea = run.idea;
       let draft = run.story_draft;
       let finalStory = run.story;
+      let finalDiagnostics: ReviewDiagnostic[] = run.diagnostics ?? [];
 
       if (!this.isEnabled(enabled, 'idea_generation')) {
         await this.pauseAt(runId, 'pipeline_disabled:idea_generation');
@@ -471,6 +472,7 @@ export class ProductionService {
         if (await this.pauseRequested(runId)) { await this.pauseAt(runId, 'user'); return; }
       }
 
+      enabled = (await this.getPipelineSettings()).enabledStages;
       if (!this.isEnabled(enabled, 'story_development')) {
         await this.pauseAt(runId, 'pipeline_disabled:story_development');
         return;
@@ -487,6 +489,7 @@ export class ProductionService {
         if (await this.pauseRequested(runId)) { await this.pauseAt(runId, 'user'); return; }
       }
 
+      enabled = (await this.getPipelineSettings()).enabledStages;
       if (!this.isEnabled(enabled, 'editorial_review')) {
         await this.pauseAt(runId, 'pipeline_disabled:editorial_review');
         return;
@@ -508,6 +511,7 @@ export class ProductionService {
           draft = comicDraftSchema.parse(review.story);
           const deterministic = this.quality.evaluate(draft);
           diagnostics = this.combineDiagnostics(deterministic, review.diagnostics);
+          finalDiagnostics = diagnostics;
           const accepted = this.quality.meetsEditorialThreshold(review.scores, diagnostics);
           approvedReview = { ...review, story: draft, diagnostics, };
           await this.database.query(
@@ -565,6 +569,7 @@ export class ProductionService {
         if (await this.pauseRequested(runId)) { await this.pauseAt(runId, 'user'); return; }
       }
 
+      enabled = (await this.getPipelineSettings()).enabledStages;
       if (!this.isEnabled(enabled, 'image_generation')) {
         await this.pauseAt(runId, 'pipeline_disabled:image_generation');
         return;

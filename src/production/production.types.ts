@@ -57,3 +57,5 @@ export const DEFAULT_PIPELINE_SETTINGS: PipelineStageSettings = {
   editorial_review: true,
   image_generation: true,
 };
+
+export type EditorialScoreCard = import('./story.schema').z.infer<typeof import('./story.schema').editorialScoresSchema>;

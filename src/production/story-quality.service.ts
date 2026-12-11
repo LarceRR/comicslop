@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { ComicDraft, ReviewDiagnostic } from './production.types';
+import type { ComicDraft, EditorialScoreCard, ReviewDiagnostic } from './production.types';
 
 export const EDITORIAL_SCORE_THRESHOLD = 8;
 
@@ -141,7 +141,7 @@ export class StoryQualityService {
     return diagnostics;
   }
 
-  meetsEditorialThreshold(scores: Record<string, number>, diagnostics: ReviewDiagnostic[]): boolean {
+  meetsEditorialThreshold(scores: EditorialScoreCard, diagnostics: ReviewDiagnostic[]): boolean {
     const required = ['hook', 'storyDevelopment', 'plotTurn', 'logic', 'transitions', 'characterConsistency', 'ending', 'visualClarity'];
     return required.every((key) => Number(scores[key]) >= EDITORIAL_SCORE_THRESHOLD) &&
       !diagnostics.some((diagnostic) => diagnostic.severity === 'blocking');
