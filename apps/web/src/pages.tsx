@@ -6,7 +6,7 @@ import {
   Clock3, Copy, ExternalLink, Eye, FileClock, Image as ImageIcon, LoaderCircle,
   ArrowDown, ArrowUp, Grid2X2, List, Pencil, Play, Plus, RefreshCw, RotateCcw, Save, Send, Trash2, Upload, X,
 } from 'lucide-react';
-import { Alert, Badge, Button, Card, Descriptions, Popconfirm, Skeleton, Space, Tag, Typography } from 'antd';
+import { Alert, Badge, Button, Calendar, Card, Checkbox, Collapse, Descriptions, Divider, Drawer, Empty, Input, InputNumber, Popconfirm, Segmented, Select, Skeleton, Space, Switch, Table, Tag, Typography, Upload as AntUpload } from 'antd';
 import { SiInstagram, SiVk } from '@icons-pack/react-simple-icons';
 import { ApiError, api } from './api';
 
@@ -43,38 +43,38 @@ const statusTone = (status: string) => {
 };
 
 function PageHeader({ title, description, action }: { title: string; description?: string; action?: ReactNode }) {
-  return <div className="page-header"><div><h1>{title}</h1>{description && <p>{description}</p>}</div>{action}</div>;
+  return <div className="page-header"><div><Typography.Title level={1} className="page-title">{title}</Typography.Title>{description && <Typography.Text type="secondary">{description}</Typography.Text>}</div>{action}</div>;
 }
 
 function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const message = error instanceof Error ? error.message : 'Unexpected API error';
-  return <div className="error-state"><AlertTriangle size={20} /><div><strong>Unable to load data</strong><span>{message}</span>{onRetry && <button className="secondary-button" onClick={onRetry}><RefreshCw size={14}/>Try again</button>}</div></div>;
+  return <Alert className="error-state" type="error" showIcon message="Unable to load data" description={message} action={onRetry && <Button onClick={onRetry}><RefreshCw size={14}/>Try again</Button>}/>;
 }
 
 function EmptyState({ title, description, action }: { title: string; description: string; action?: ReactNode }) {
-  return <div className="empty-state"><Clock3 size={24}/><strong>{title}</strong><span>{description}</span>{action}</div>;
+  return <Empty className="empty-state" image={Empty.PRESENTED_IMAGE_SIMPLE} description={<><Typography.Text strong>{title}</Typography.Text><br/><Typography.Text type="secondary">{description}</Typography.Text></>}>{action}</Empty>;
 }
 
 function StatusBadge({ status }: { status: string }) {
-  return <span className={'status-badge ' + statusTone(status)}><span/>{status.replaceAll('_', ' ')}</span>;
+  const tone = statusTone(status);
+  return <Tag color={tone === 'neutral' ? 'default' : tone}>{status.replaceAll('_', ' ')}</Tag>;
 }
 
 function LoadingState({ rows = 3 }: { rows?: number }) {
-  return <div className="skeleton-grid">{Array.from({ length: rows }, (_, index) => <div className="skeleton-card" key={index}/>)}</div>;
+  return <div className="skeleton-grid">{Array.from({ length: rows }, (_, index) => <Card key={index}><Skeleton active paragraph={{ rows: 2 }}/></Card>)}</div>;
 }
 
 function MutationError({ error }: { error: unknown }) {
   if (!error) return null;
-  return <div className="inline-error"><AlertTriangle size={15}/>{error instanceof Error ? error.message : 'Operation failed'}</div>;
+  return <Alert className="inline-error" type="error" showIcon message={error instanceof Error ? error.message : 'Operation failed'}/>;
 }
 
 function ConfirmInline({ title, description, onCancel, onConfirm, busy, confirmLabel = 'Confirm', confirmVariant = 'danger' }: {
   title: string; description: string; onCancel: () => void; onConfirm: () => void; busy?: boolean; confirmLabel?: string; confirmVariant?: 'danger' | 'primary';
 }) {
-  return <div className="confirm-inline" role="alertdialog" aria-live="polite">
-    <div><strong>{title}</strong><span>{description}</span></div>
-    <div className="card-actions"><button className="secondary-button" onClick={onCancel} disabled={busy}>Keep</button><button className={confirmVariant === 'primary' ? 'primary-button' : 'danger-button'} onClick={onConfirm} disabled={busy}>{busy ? 'Working…' : confirmLabel}</button></div>
-  </div>;
+  return <Alert className="confirm-inline" type="warning" showIcon message={title} description={description} action={<Space>
+    <Button onClick={onCancel} disabled={busy}>Keep</Button><Button type={confirmVariant === 'primary' ? 'primary' : 'default'} danger={confirmVariant === 'danger'} onClick={onConfirm} loading={busy}>{busy ? 'Working…' : confirmLabel}</Button>
+  </Space>}/>;
 }
 
 export function Overview() {
@@ -96,7 +96,7 @@ export function Overview() {
   return <>
     <PageHeader title="Dashboard" description={new Date().toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}/>
     <section className="kpi-grid">
-      {Object.entries(summary.data.kpis).map(([key, value]) => <div className="stat-card" key={key}><span>{labels[key] ?? key}</span><strong>{value}</strong></div>)}
+      {Object.entries(summary.data.kpis).map(([key, value]) => <Card className="stat-card" key={key}><span>{labels[key] ?? key}</span><strong>{value}</strong></Card>)}
     </section>
     <section className="dashboard-grid">
       <div className="panel"><div className="panel-header"><h2>Upcoming publications</h2><span className="muted-caption">{summary.data.upcoming.length} next</span></div>
@@ -105,12 +105,12 @@ export function Overview() {
         </div>)}</div> : <EmptyState title="Nothing scheduled" description="Schedule a ready delivery to see it here."/>}
       </div>
       <div className="panel"><div className="panel-header"><h2>Recent activity</h2></div>
-        {activity.isLoading ? <div className="skeleton-line"/> : activity.isError ? <ErrorState error={activity.error} onRetry={() => void activity.refetch()}/> :
+        {activity.isLoading ? <Skeleton active paragraph={false}/> : activity.isError ? <ErrorState error={activity.error} onRetry={() => void activity.refetch()}/> :
           activity.data?.length ? <div className="timeline">{activity.data.map((item) => <div className="timeline-item" key={String(item.id)}><span className="timeline-dot"/><div><strong>{str(item.event_type)}</strong><span>{formatDate(item.created_at)}</span></div></div>)}</div> :
           <EmptyState title="No activity" description="System events will appear here."/>}
       </div>
       <div className="panel health-panel"><div className="panel-header"><h2>System health</h2><StatusBadge status={readiness}/></div>
-        {health.isLoading ? <div className="skeleton-line"/> : health.isError ? <ErrorState error={health.error} onRetry={() => void health.refetch()}/> : <>
+        {health.isLoading ? <Skeleton active paragraph={false}/> : health.isError ? <ErrorState error={health.error} onRetry={() => void health.refetch()}/> : <>
           <HealthRow label="Backend" value={readiness}/>
           <HealthRow label="Database" value={str((health.data?.checks as Json | undefined)?.database)}/>
           <HealthRow label="Redis" value={str((health.data?.checks as Json | undefined)?.redis)}/>
@@ -222,66 +222,70 @@ export function ContentPage() {
   };
   return <>
     <PageHeader title="Content" description="Production library, previews and content revisions"/>
-    <div className="filter-bar content-filter-bar"><div className="tabs">{statuses.map((tab) => <button className={status === tab ? 'selected' : ''} onClick={() => { setStatus(tab); setOffset(0); }} key={tab}>{tab}</button>)}</div>
-      <input className="text-input" value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0); }} placeholder="Search title or caption"/>
-      <div className="view-toggle" aria-label="Content view">
-        <button className={viewMode === 'grid' ? 'selected' : ''} onClick={() => setViewMode('grid')} aria-label="Grid view" title="Grid view"><Grid2X2 size={15}/></button>
-        <button className={viewMode === 'list' ? 'selected' : ''} onClick={() => setViewMode('list')} aria-label="List view" title="List view"><List size={15}/></button>
-      </div>
+    <div className="filter-bar content-filter-bar"><Segmented className="tabs" value={status} options={statuses} onChange={(value) => { setStatus(value); setOffset(0); }}/>
+      <Input className="text-input" value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0); }} placeholder="Search title or caption"/>
+      <Segmented className="view-toggle" aria-label="Content view" value={viewMode} options={[{ value: 'grid', label: <Grid2X2 size={15}/> }, { value: 'list', label: <List size={15}/> }]} onChange={(value) => setViewMode(value as 'grid' | 'list')}/>
     </div>
     {content.isLoading ? <LoadingState rows={3}/> : content.isError ? <ErrorState error={content.error} onRetry={() => void content.refetch()}/> :
-      items.length ? (viewMode === 'list' ? <div className="data-table content-list-view"><table><thead><tr><th>Title</th><th>Status</th><th>Slides</th><th>Updated</th><th>Actions</th></tr></thead><tbody>{items.map((item) => <tr key={String(item.id)}>
-        <td><div className="content-list-title">{item.cover_asset_id ? <img src={'/api/v1/media/assets/' + String(item.cover_asset_id)} alt="" loading="lazy"/> : <ImageIcon size={17}/>}<div><strong>{str(item.title, 'Untitled')}</strong><small>{str(item.caption, 'No caption')}</small></div></div></td>
-        <td><StatusBadge status={str(item.status)}/></td><td>{num(item.slide_count)}</td><td>{formatDate(item.updated_at ?? item.created_at)}</td>
-        <td><div className="table-actions"><button className="icon-button" title="Open" onClick={() => setSelectedId(String(item.id))}><Eye size={15}/></button><button className="icon-button" title="Duplicate" disabled={duplicate.isPending} onClick={() => duplicate.mutate(String(item.id))}><Copy size={15}/></button><button className="icon-button" title="Archive" onClick={() => setConfirmId(String(item.id))}><Archive size={15}/></button></div></td>
-      </tr>)}</tbody></table></div> : <div className="card-grid">{items.map((item) => <article className="content-card" key={String(item.id)}>
-        <button className="content-cover content-cover-button" onClick={() => setSelectedId(String(item.id))} aria-label={'Open ' + str(item.title)}>
+      items.length ? (viewMode === 'list' ? <Table<Json> className="content-list-view" rowKey={(item) => String(item.id)} pagination={false} scroll={{ x: 720 }} dataSource={items} columns={[
+        { title: 'Title', key: 'title', render: (_, item) => <div className="content-list-title">{item.cover_asset_id ? <img src={'/api/v1/media/assets/' + String(item.cover_asset_id)} alt="" loading="lazy"/> : <ImageIcon size={17}/>}<div><strong>{str(item.title, 'Untitled')}</strong><small>{str(item.caption, 'No caption')}</small></div></div> },
+        { title: 'Status', key: 'status', render: (_, item) => <StatusBadge status={str(item.status)}/> },
+        { title: 'Slides', key: 'slides', render: (_, item) => num(item.slide_count) },
+        { title: 'Updated', key: 'updated', render: (_, item) => formatDate(item.updated_at ?? item.created_at) },
+        { title: 'Actions', key: 'actions', render: (_, item) => <Space className="table-actions">
+          <Button className="icon-button" title="Open" aria-label="Open" onClick={() => setSelectedId(String(item.id))}><Eye size={15}/></Button>
+          <Button className="icon-button" title="Duplicate" aria-label="Duplicate" disabled={duplicate.isPending} onClick={() => duplicate.mutate(String(item.id))}><Copy size={15}/></Button>
+          <Button className="icon-button" title="Archive" aria-label="Archive" onClick={() => setConfirmId(String(item.id))}><Archive size={15}/></Button>
+        </Space> },
+      ]}/> : <div className="card-grid">{items.map((item) => <Card className="content-card" key={String(item.id)} styles={{ body: { padding: 12 } }} cover={
+        <Button type="text" className="content-cover content-cover-button" onClick={() => setSelectedId(String(item.id))} aria-label={'Open ' + str(item.title)}>
           {item.cover_asset_id ? <img src={'/api/v1/media/assets/' + String(item.cover_asset_id)} alt={str(item.title)} loading="lazy"/> : <ImageIcon size={28}/>}
           <span>{num(item.slide_count)} slides · {str(item.status)}</span>
-        </button>
+        </Button>
+      }>
         <div className="content-card-body"><div className="card-title-row"><strong>{str(item.title, 'Untitled')}</strong><StatusBadge status={str(item.status)}/></div>
           <p>{str(item.caption, 'No caption')}</p><span className="muted-caption">{formatDate(item.created_at)}</span>
-          <div className="card-actions"><button className="secondary-button" onClick={() => setSelectedId(String(item.id))}><Eye size={14}/>Open</button>
-            <button className="secondary-button" disabled={duplicate.isPending} onClick={() => duplicate.mutate(String(item.id))}><Copy size={14}/>Duplicate</button>
-            <button className="danger-button" onClick={() => setConfirmId(String(item.id))}><Archive size={14}/>Archive</button>
+          <div className="card-actions"><Button className="secondary-button" onClick={() => setSelectedId(String(item.id))}><Eye size={14}/>Open</Button>
+            <Button className="secondary-button" disabled={duplicate.isPending} onClick={() => duplicate.mutate(String(item.id))}><Copy size={14}/>Duplicate</Button>
+            <Button className="danger-button" onClick={() => setConfirmId(String(item.id))}><Archive size={14}/>Archive</Button>
           </div>
         </div>
-      </article>)}</div>) : <EmptyState title="No content found" description="Generated and imported materials will appear here."/>}
+      </Card>)}</div>) : <EmptyState title="No content found" description="Generated and imported materials will appear here."/>}
     {items.length > 0 && <div className="pagination-bar">
       <span className="muted-caption">Showing {offset + 1}–{offset + items.length} · Page {Math.floor(offset / 50) + 1}</span>
       <div className="card-actions">
-        <button className="secondary-button" disabled={offset === 0 || content.isFetching} onClick={() => setOffset((value) => Math.max(0, value - 50))}><ArrowLeft size={14}/>Previous</button>
-        <button className="secondary-button" disabled={items.length < 50 || content.isFetching} onClick={() => setOffset((value) => value + 50)}>Next<ArrowRight size={14}/></button>
+        <Button className="secondary-button" disabled={offset === 0 || content.isFetching} onClick={() => setOffset((value) => Math.max(0, value - 50))}><ArrowLeft size={14}/>Previous</Button>
+        <Button className="secondary-button" disabled={items.length < 50 || content.isFetching} onClick={() => setOffset((value) => value + 50)}>Next<ArrowRight size={14}/></Button>
       </div>
     </div>}
         <MutationError error={archive.error || duplicate.error}/>
     {confirmId && <ConfirmInline title="Archive this material?" description="It will leave the active content library. The underlying media and publication history are preserved." onCancel={() => setConfirmId('')} onConfirm={() => archive.mutate(confirmId)} busy={archive.isPending}/>}
-    {selectedId && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedId(''); }}>
-      <section className="detail-modal" role="dialog" aria-modal="true" aria-label="Content details">
-        <div className="detail-modal-header"><div><span className="eyebrow">CONTENT ITEM</span><h2>{str(detail.data?.title, 'Content details')}</h2></div><button className="icon-button" onClick={() => setSelectedId('')} aria-label="Close details"><X size={18}/></button></div>
+    {selectedId && <Drawer open onClose={() => setSelectedId('')} title={<div><span className="eyebrow">CONTENT ITEM</span><Typography.Title level={4} style={{ margin: '4px 0 0' }}>{str(detail.data?.title, 'Content details')}</Typography.Title></div>} width="min(840px, 94vw)" className="detail-drawer" styles={{ body: { padding: 22 } }}>
         {detail.isLoading ? <LoadingState rows={2}/> : detail.isError ? <ErrorState error={detail.error} onRetry={() => void detail.refetch()}/> : detail.data && <>
           <div className="slides-manager-header"><div><h3>Comic slides</h3><span>{list(detail.data.slides).length} / 50 slides · JPEG or PNG · max 15 MB each</span></div>
-            <label className="secondary-button upload-slide-button"><Upload size={14}/>{uploadSlide.isPending ? 'Uploading…' : 'Add slide'}<input type="file" accept="image/jpeg,image/png" hidden disabled={uploadSlide.isPending || list(detail.data.slides).length >= 50} onChange={(event) => { const file = event.target.files?.[0]; if (file) uploadSlide.mutate(file); event.currentTarget.value = ''; }}/></label>
+            <AntUpload accept="image/jpeg,image/png" showUploadList={false} disabled={uploadSlide.isPending || list(detail.data.slides).length >= 50} beforeUpload={(file) => { uploadSlide.mutate(file); return AntUpload.LIST_IGNORE; }}>
+              <Button className="secondary-button upload-slide-button" icon={<Upload size={14}/>} loading={uploadSlide.isPending}>Add slide</Button>
+            </AntUpload>
           </div>
-          {slideError && <div className="inline-error"><AlertTriangle size={15}/>{slideError}</div>}
+          {slideError && <Alert className="inline-error" type="error" showIcon message={slideError}/>}
           <MutationError error={removeSlide.error || reorderSlides.error}/>
           <div className="slide-strip">{list(detail.data.slides).map((slide, index, slides) => <figure key={String(slide.id)}>
             <img src={'/api/v1/media/assets/' + String(slide.id)} alt={'Slide ' + String(num(slide.position) + 1)} loading="lazy"/>
             <figcaption>Slide {String(index + 1)} · {str(slide.mime_type)}</figcaption>
             <div className="slide-controls">
-              <button className="icon-button" title="Move up" aria-label="Move up" disabled={index === 0 || reorderSlides.isPending} onClick={() => reorderSlides.mutate(slides.map((entry) => String(entry.id)).map((id, i, ids) => { if (i === index - 1) return ids[index]; if (i === index) return ids[index - 1]; return id; }))}><ArrowUp size={14}/></button>
-              <button className="icon-button" title="Move down" aria-label="Move down" disabled={index === slides.length - 1 || reorderSlides.isPending} onClick={() => reorderSlides.mutate(slides.map((entry) => String(entry.id)).map((id, i, ids) => { if (i === index + 1) return ids[index]; if (i === index) return ids[index + 1]; return id; }))}><ArrowDown size={14}/></button>
-              <button className="danger-button" onClick={() => setConfirmSlideId(String(slide.id))}><Trash2 size={13}/>Remove</button>
+              <Button className="icon-button" title="Move up" aria-label="Move up" disabled={index === 0 || reorderSlides.isPending} onClick={() => reorderSlides.mutate(slides.map((entry) => String(entry.id)).map((id, i, ids) => { if (i === index - 1) return ids[index]; if (i === index) return ids[index - 1]; return id; }))}><ArrowUp size={14}/></Button>
+              <Button className="icon-button" title="Move down" aria-label="Move down" disabled={index === slides.length - 1 || reorderSlides.isPending} onClick={() => reorderSlides.mutate(slides.map((entry) => String(entry.id)).map((id, i, ids) => { if (i === index + 1) return ids[index]; if (i === index) return ids[index + 1]; return id; }))}><ArrowDown size={14}/></Button>
+              <Button className="danger-button" onClick={() => setConfirmSlideId(String(slide.id))}><Trash2 size={13}/>Remove</Button>
             </div>
             {confirmSlideId === String(slide.id) && <ConfirmInline title="Remove this slide?" description="The image will be removed from R2 and from future publication payloads. Existing published posts are not changed." onCancel={() => setConfirmSlideId('')} onConfirm={() => removeSlide.mutate(String(slide.id))} busy={removeSlide.isPending} confirmLabel="Remove slide"/>}
           </figure>)}</div>
-          <div className="editor-grid"><label>Title<input className="text-input" value={title} onChange={(e) => setTitle(e.target.value)}/></label>
-            <label>Caption<textarea className="text-input" value={caption} onChange={(e) => setCaption(e.target.value)}/></label>
-            <label className="full-span">Story JSON<textarea className="text-input code-editor" value={storyText} onChange={(e) => setStoryText(e.target.value)}/></label>
+          <div className="editor-grid"><label>Title<Input className="text-input" value={title} onChange={(e) => setTitle(e.target.value)}/></label>
+            <label>Caption<Input.TextArea className="text-input" value={caption} onChange={(e) => setCaption(e.target.value)}/></label>
+            <label className="full-span">Story JSON<Input.TextArea className="text-input code-editor" value={storyText} onChange={(e) => setStoryText(e.target.value)}/></label>
           </div>
-          {storyJsonError && <div className="inline-error"><AlertTriangle size={15}/>{storyJsonError}</div>}
+          {storyJsonError && <Alert className="inline-error" type="error" showIcon message={storyJsonError}/>}
           <MutationError error={update.error}/>
-          <div className="detail-actions"><button className="secondary-button" onClick={() => setSelectedId('')}>Close</button><button className="primary-button" disabled={update.isPending} onClick={save}><Save size={15}/>{update.isPending ? 'Saving…' : 'Save changes'}</button></div>
+          <div className="detail-actions"><Button className="secondary-button" onClick={() => setSelectedId('')}>Close</Button><Button className="primary-button" disabled={update.isPending} onClick={save}><Save size={15}/>{update.isPending ? 'Saving…' : 'Save changes'}</Button></div>
           <div className="detail-subsection"><div className="panel-header"><h3>Delivery status</h3><a className="text-link" href="/publications">Manage publications <ArrowRight size={12}/></a></div>
             {list(detail.data.deliveries).length ? list(detail.data.deliveries).map((delivery) => <div className="compact-row delivery-history-row" key={String(delivery.id)}>
               <div><strong>{str(delivery.provider).toUpperCase()}</strong><span>{delivery.scheduled_at ? 'Scheduled ' + formatDate(delivery.scheduled_at) : delivery.published_at ? 'Published ' + formatDate(delivery.published_at) : 'Created ' + formatDate(delivery.created_at)}</span></div>
@@ -293,8 +297,7 @@ export function ContentPage() {
           </div>
           <div className="detail-subsection"><h3>Change history</h3>{list(detail.data.history).length ? list(detail.data.history).map((entry) => <div className="timeline-item" key={String(entry.id)}><span className="timeline-dot"/><div><strong>{str(entry.change_type)}</strong><span>{formatDate(entry.created_at)}</span></div></div>) : <span className="muted-caption">No edits recorded.</span>}</div>
         </>}
-      </section>
-    </div>}
+    </Drawer>}
   </>;
 }
 
@@ -316,8 +319,8 @@ export function GenerationPage() {
   const cancel = useMutation({ mutationFn: (id: string) => api<Json>('/api/v1/production/runs/' + id + '/cancel', { method: 'POST' }), onSuccess: () => void refresh() });
   return <>
     <PageHeader title="Generation" description="Create and monitor production runs"/>
-    <div className="panel create-panel"><textarea className="text-input" value={brief} onChange={(event) => setBrief(event.target.value)} placeholder="Describe the comic, characters, tone and target language…"/>
-      <button className="primary-button" disabled={brief.trim().length < 10 || create.isPending} onClick={() => setShowCreateConfirmation(true)}><Play size={16}/>{create.isPending ? 'Starting…' : 'Create generation'}</button>
+    <div className="panel create-panel"><Input.TextArea className="text-input" value={brief} onChange={(event) => setBrief(event.target.value)} placeholder="Describe the comic, characters, tone and target language…"/>
+      <Button className="primary-button" disabled={brief.trim().length < 10 || create.isPending} onClick={() => setShowCreateConfirmation(true)}><Play size={16}/>{create.isPending ? 'Starting…' : 'Create generation'}</Button>
       {showCreateConfirmation && <ConfirmInline
         title="Start a paid generation?"
         description="This starts text and image model requests and may consume Replicate provider credits."
@@ -330,15 +333,19 @@ export function GenerationPage() {
     </div>
     <MutationError error={create.error || retry.error || cancel.error}/>
     {runs.isLoading ? <LoadingState rows={3}/> : runs.isError ? <ErrorState error={runs.error} onRetry={() => void runs.refetch()}/> :
-      runs.data?.length ? <div className="data-table"><table><thead><tr><th>Run</th><th>Brief</th><th>Stage</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead><tbody>
-        {runs.data.map((run) => <tr key={String(run.id)}><td><button className="text-link" onClick={() => setSelectedId(String(run.id))}>{String(run.id).slice(0, 8)}</button></td><td>{str(run.brief).slice(0, 90)}</td><td>{str(run.currentStage ?? run.current_stage)}</td><td><StatusBadge status={str(run.status)}/></td><td>{formatDate(run.createdAt ?? run.created_at)}</td><td><div className="table-actions">
-          <button className="icon-button" title="Details" onClick={() => setSelectedId(String(run.id))}><Eye size={15}/></button>
-          {['failed', 'qa_failed'].includes(str(run.status)) && <button className="icon-button" title="Retry" disabled={retry.isPending} onClick={() => retry.mutate(String(run.id))}><RotateCcw size={15}/></button>}
-          {str(run.status) === 'queued' && <button className="icon-button" title="Cancel" disabled={cancel.isPending} onClick={() => cancel.mutate(String(run.id))}><X size={15}/></button>}
-        </div></td></tr>)}
-      </tbody></table></div> : <EmptyState title="No generation runs" description="Create the first production run above."/>}
-    {selectedId && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedId(''); }}>
-      <section className="detail-modal compact-modal" role="dialog" aria-modal="true"><div className="detail-modal-header"><div><span className="eyebrow">GENERATION RUN</span><h2>{selectedId.slice(0, 8)}</h2></div><button className="icon-button" onClick={() => setSelectedId('')}><X size={18}/></button></div>
+      runs.data?.length ? <Table<Json> className="data-table" rowKey={(run) => String(run.id)} pagination={false} scroll={{ x: 760 }} dataSource={runs.data} columns={[
+        { title: 'Run', key: 'id', render: (_, run) => <Button className="text-link" type="link" onClick={() => setSelectedId(String(run.id))}>{String(run.id).slice(0, 8)}</Button> },
+        { title: 'Brief', key: 'brief', render: (_, run) => str(run.brief).slice(0, 90) },
+        { title: 'Stage', key: 'stage', render: (_, run) => str(run.currentStage ?? run.current_stage) },
+        { title: 'Status', key: 'status', render: (_, run) => <StatusBadge status={str(run.status)}/> },
+        { title: 'Created', key: 'created', render: (_, run) => formatDate(run.createdAt ?? run.created_at) },
+        { title: 'Actions', key: 'actions', render: (_, run) => <Space className="table-actions">
+          <Button className="icon-button" title="Details" aria-label="Details" onClick={() => setSelectedId(String(run.id))}><Eye size={15}/></Button>
+          {['failed', 'qa_failed'].includes(str(run.status)) && <Button className="icon-button" title="Retry" aria-label="Retry" disabled={retry.isPending} onClick={() => retry.mutate(String(run.id))}><RotateCcw size={15}/></Button>}
+          {str(run.status) === 'queued' && <Button className="icon-button" title="Cancel" aria-label="Cancel" disabled={cancel.isPending} onClick={() => cancel.mutate(String(run.id))}><X size={15}/></Button>}
+        </Space> },
+      ]}/> : <EmptyState title="No generation runs" description="Create the first production run above."/>}
+    {selectedId && <Drawer open onClose={() => setSelectedId('')} title={<div><span className="eyebrow">GENERATION RUN</span><Typography.Title level={4} style={{ margin: '4px 0 0' }}>{selectedId.slice(0, 8)}</Typography.Title></div>} width="min(680px, 94vw)" className="detail-drawer" styles={{ body: { padding: 22 } }}>
         {detail.isLoading ? <LoadingState rows={2}/> : detail.isError ? <ErrorState error={detail.error} onRetry={() => void detail.refetch()}/> : <>
           <div className="run-status-block"><StatusBadge status={str(detail.data?.status)}/><strong>{str(detail.data?.currentStage ?? detail.data?.current_stage)}</strong><span>Started {formatDate(detail.data?.startedAt ?? detail.data?.started_at)}</span></div>
           <h3>Input brief</h3><p className="preformatted">{str(detail.data?.brief)}</p>
@@ -350,10 +357,9 @@ export function GenerationPage() {
             {Object.keys((stage.output_metadata as Json | undefined) ?? {}).length > 0 ? <pre>{JSON.stringify(stage.output_metadata, null, 2)}</pre> : null}
           </div>)}</div> : <span className="muted-caption">No stages have been recorded yet.</span>}
           <h3>Quality diagnostics</h3><pre className="json-panel">{JSON.stringify(detail.data?.diagnostics ?? [], null, 2)}</pre>
-          {detail.data?.error ? <div className="inline-error"><AlertTriangle size={15}/>{str(detail.data.error)}</div> : null}
+          {detail.data?.error ? <Alert className="inline-error" type="error" showIcon message={str(detail.data.error)}/> : null}
         </>}
-      </section>
-    </div>}
+    </Drawer>}
   </>;
 }
 
@@ -418,39 +424,57 @@ export function PromptsPage() {
   return <>
     <PageHeader title="Prompts" description="Versioned prompt templates and execution history" action={<span className="eyebrow">PROMPT LIBRARY</span>}/>
     <div className="prompt-workspace">
-      <section className="panel prompt-library"><div className="panel-header"><h2>Library</h2><button className="icon-button" title="New prompt" onClick={() => { setSelectedId(''); setName(''); setDescription(''); setCategory('Story generation'); setModel(''); setPromptText(''); setVariablesText('[]'); }}><Plus size={16}/></button></div>
-        {prompts.isLoading ? <div className="skeleton-line"/> : prompts.isError ? <ErrorState error={prompts.error} onRetry={() => void prompts.refetch()}/> : prompts.data?.length ?
-          <div className="compact-list">{prompts.data.map((prompt) => <button className={selectedId === String(prompt.id) ? 'prompt-list-item selected' : 'prompt-list-item'} key={String(prompt.id)} onClick={() => setSelectedId(String(prompt.id))}>
+      <section className="panel prompt-library"><div className="panel-header"><h2>Library</h2><Button className="icon-button" title="New prompt" onClick={() => { setSelectedId(''); setName(''); setDescription(''); setCategory('Story generation'); setModel(''); setPromptText(''); setVariablesText('[]'); }}><Plus size={16}/></Button></div>
+        {prompts.isLoading ? <Skeleton active paragraph={false}/> : prompts.isError ? <ErrorState error={prompts.error} onRetry={() => void prompts.refetch()}/> : prompts.data?.length ?
+          <div className="compact-list">{prompts.data.map((prompt) => <Button type="text" className={selectedId === String(prompt.id) ? 'prompt-list-item selected' : 'prompt-list-item'} key={String(prompt.id)} onClick={() => setSelectedId(String(prompt.id))}>
             <span className="prompt-list-copy"><strong>{str(prompt.name)}</strong><small>{str(prompt.category)} · {num(prompt.usage_count)} uses</small></span><StatusBadge status={str(prompt.status)}/>
-          </button>)}</div> : <EmptyState title="No prompts yet" description="Create a template to start building a reusable prompt library."/>}
+          </Button>)}</div> : <EmptyState title="No prompts yet" description="Create a template to start building a reusable prompt library."/>}
       </section>
-      <section className="panel prompt-editor"><div className="panel-header"><h2>{selectedId ? 'Edit prompt' : 'New prompt'}</h2>{selectedId && <button className="danger-button" onClick={() => archive.mutate()} disabled={archive.isPending}><Archive size={14}/>Archive</button>}</div>
-        <label>Name<input className="text-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Story generation v1"/></label>
-        <label>Description<input className="text-input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What this prompt is responsible for"/></label>
-        <div className="editor-row"><label>Category<select className="text-input" value={category} onChange={(e) => setCategory(e.target.value)}>{['Story generation','Story critique','Story revision','Image generation','Character description','Style description','Quality control','Caption generation','Custom'].map((value) => <option key={value}>{value}</option>)}</select></label><label>Model<input className="text-input" value={model} onChange={(e) => setModel(e.target.value)} placeholder="Provider model ID"/></label></div>
-        <label>Prompt template<textarea className="text-input prompt-text" value={promptText} onChange={(e) => setPromptText(e.target.value)} placeholder="Use variables such as {{topic}}, {{characters}} and {{style}}"/></label>
-        <label>Variables schema (JSON)<textarea className="text-input code-editor" value={variablesText} onChange={(e) => setVariablesText(e.target.value)} placeholder='[{"name":"topic","description":"Comic topic"}]'/></label>
+      <section className="panel prompt-editor"><div className="panel-header"><h2>{selectedId ? 'Edit prompt' : 'New prompt'}</h2>{selectedId && <Button className="danger-button" onClick={() => archive.mutate()} disabled={archive.isPending}><Archive size={14}/>Archive</Button>}</div>
+        <label>Name<Input className="text-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Story generation v1"/></label>
+        <label>Description<Input className="text-input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What this prompt is responsible for"/></label>
+        <div className="editor-row"><label>Category<Select className="text-input" value={category} onChange={setCategory} options={['Story generation','Story critique','Story revision','Image generation','Character description','Style description','Quality control','Caption generation','Custom'].map((value) => ({ value, label: value }))}/></label><label>Model<Input className="text-input" value={model} onChange={(e) => setModel(e.target.value)} placeholder="Provider model ID"/></label></div>
+        <label>Prompt template<Input.TextArea className="text-input prompt-text" value={promptText} onChange={(e) => setPromptText(e.target.value)} placeholder="Use variables such as {{topic}}, {{characters}} and {{style}}"/></label>
+        <label>Variables schema (JSON)<Input.TextArea className="text-input code-editor" value={variablesText} onChange={(e) => setVariablesText(e.target.value)} placeholder='[{"name":"topic","description":"Comic topic"}]'/></label>
         <MutationError error={create.error || saveMetadata.error || createVersion.error || activate.error || archive.error}/>
         <div className="card-actions">{selectedId ? <>
-          <button className="secondary-button" onClick={() => saveMetadata.mutate()} disabled={saveMetadata.isPending || (model || '') !== String((detail.data?.activeVersion as Json | null)?.model ?? detail.data?.model ?? '')}>Save details</button>
-          <button className="primary-button" onClick={() => createVersion.mutate()} disabled={!promptText.trim() || createVersion.isPending}><Plus size={15}/>Create version</button>
+          <Button className="secondary-button" onClick={() => saveMetadata.mutate()} disabled={saveMetadata.isPending || (model || '') !== String((detail.data?.activeVersion as Json | null)?.model ?? detail.data?.model ?? '')}>Save details</Button>
+          <Button className="primary-button" onClick={() => createVersion.mutate()} disabled={!promptText.trim() || createVersion.isPending}><Plus size={15}/>Create version</Button>
           {(model || '') !== String((detail.data?.activeVersion as Json | null)?.model ?? detail.data?.model ?? '') && <span className="muted-caption">Model changes are versioned. Create a new version to apply the selected model.</span>}
-        </> : <button className="primary-button" onClick={() => create.mutate()} disabled={!name.trim() || !promptText.trim() || create.isPending}><Save size={15}/>Create prompt</button>}</div>
+        </> : <Button className="primary-button" onClick={() => create.mutate()} disabled={!name.trim() || !promptText.trim() || create.isPending}><Save size={15}/>Create prompt</Button>}</div>
       </section>
     </div>
     {selectedId && <>
       <section className="panel version-panel"><div className="panel-header"><h2>Versions</h2><span className="muted-caption">Activate a previous version without deleting newer ones</span></div>
-        {versions.isLoading ? <div className="skeleton-line"/> : versions.isError ? <ErrorState error={versions.error}/> : versions.data?.length ? <div className="data-table"><table><thead><tr><th>Version</th><th>Model</th><th>Created</th><th>Prompt preview</th><th/></tr></thead><tbody>{versions.data.map((version) => {
-          const active = String((detail.data?.activeVersion as Json | null)?.id ?? '') === String(version.id);
-          return <tr key={String(version.id)}><td>v{String(version.version)} {active && <StatusBadge status="active"/>}</td><td>{str(version.model)}</td><td>{formatDate(version.created_at)}</td><td>{str(version.prompt_text).slice(0, 90)}</td><td>{!active && <button className="secondary-button" onClick={() => activate.mutate(String(version.id))} disabled={activate.isPending}>Activate</button>}</td></tr>;
-        })}</tbody></table></div> : <EmptyState title="No versions" description="Create a version to preserve a prompt revision."/>}
+        {versions.isLoading ? <Skeleton active/> : versions.isError ? <ErrorState error={versions.error}/> : versions.data?.length ? <Table<Json> className="data-table" rowKey={(version) => String(version.id)} pagination={false} scroll={{ x: 680 }} dataSource={versions.data} columns={[
+          { title: 'Version', key: 'version', render: (_, version) => {
+            const active = String((detail.data?.activeVersion as Json | null)?.id ?? '') === String(version.id);
+            return <>v{String(version.version)} {active && <StatusBadge status="active"/>}</>;
+          } },
+          { title: 'Model', key: 'model', render: (_, version) => str(version.model) },
+          { title: 'Created', key: 'created', render: (_, version) => formatDate(version.created_at) },
+          { title: 'Prompt preview', key: 'preview', render: (_, version) => str(version.prompt_text).slice(0, 90) },
+          { title: '', key: 'activate', render: (_, version) => {
+            const active = String((detail.data?.activeVersion as Json | null)?.id ?? '') === String(version.id);
+            return !active && <Button onClick={() => activate.mutate(String(version.id))} disabled={activate.isPending}>Activate</Button>;
+          } },
+        ]}/> : <EmptyState title="No versions" description="Create a version to preserve a prompt revision."/>}
       </section>
       <section className="panel preview-panel"><div className="panel-header"><h2>Prompt preview</h2><span className="muted-caption">Local variable substitution; does not call a model</span></div>
-        <label>Sample variable values<textarea className="text-input code-editor" value={previewValues} onChange={(e) => setPreviewValues(e.target.value)}/></label>
+        <label>Sample variable values<Input.TextArea className="text-input code-editor" value={previewValues} onChange={(e) => setPreviewValues(e.target.value)}/></label>
         <pre className="json-panel">{preview}</pre>
       </section>
       <section className="panel version-panel"><div className="panel-header"><h2>Execution history</h2></div>
-        {executions.isLoading ? <div className="skeleton-line"/> : executions.isError ? <ErrorState error={executions.error}/> : executions.data?.length ? <div className="data-table"><table><thead><tr><th>Date</th><th>Model</th><th>Duration</th><th>Generation</th><th>Prompt snapshot</th></tr></thead><tbody>{executions.data.map((execution) => <tr key={String(execution.id)}><td>{formatDate(execution.created_at)}</td><td>{str(execution.model)}</td><td>{execution.duration_ms ? String(execution.duration_ms) + ' ms' : '—'}</td><td>{str(execution.generation_run_id)}</td><td><details className="execution-details"><summary>Inspect snapshot</summary><pre className="json-panel">{str(execution.actual_prompt, 'No prompt snapshot stored')}</pre><strong>Input variables</strong><pre className="json-panel">{JSON.stringify(execution.input_variables ?? {}, null, 2)}</pre><strong>Parameters &amp; outcome</strong><pre className="json-panel">{JSON.stringify(execution.parameters ?? {}, null, 2)}</pre><strong>Usage</strong><pre className="json-panel">{JSON.stringify({ tokenUsage: execution.token_usage ?? null, cost: execution.cost ?? null, resultReference: execution.result_reference ?? null }, null, 2)}</pre></details></td></tr>)}</tbody></table></div> : <EmptyState title="No executions recorded" description="Execution history will appear when generation starts recording prompt snapshots."/>}
+        {executions.isLoading ? <Skeleton active/> : executions.isError ? <ErrorState error={executions.error}/> : executions.data?.length ? <Table<Json> className="data-table" rowKey={(execution) => String(execution.id)} pagination={false} scroll={{ x: 900 }} dataSource={executions.data} columns={[
+          { title: 'Date', key: 'created', render: (_, execution) => formatDate(execution.created_at) },
+          { title: 'Model', key: 'model', render: (_, execution) => str(execution.model) },
+          { title: 'Duration', key: 'duration', render: (_, execution) => execution.duration_ms ? String(execution.duration_ms) + ' ms' : '—' },
+          { title: 'Generation', key: 'generation', render: (_, execution) => str(execution.generation_run_id) },
+          { title: 'Prompt snapshot', key: 'snapshot', render: (_, execution) => <Collapse size="small" items={[{ key: 'snapshot', label: 'Inspect snapshot', children: <>
+            <pre className="json-panel">{str(execution.actual_prompt, 'No prompt snapshot stored')}</pre><Typography.Text strong>Input variables</Typography.Text><pre className="json-panel">{JSON.stringify(execution.input_variables ?? {}, null, 2)}</pre>
+            <Typography.Text strong>Parameters &amp; outcome</Typography.Text><pre className="json-panel">{JSON.stringify(execution.parameters ?? {}, null, 2)}</pre><Typography.Text strong>Usage</Typography.Text><pre className="json-panel">{JSON.stringify({ tokenUsage: execution.token_usage ?? null, cost: execution.cost ?? null, resultReference: execution.result_reference ?? null }, null, 2)}</pre>
+          </>}]}/> },
+        ]}/> : <EmptyState title="No executions recorded" description="Execution history will appear when generation starts recording prompt snapshots."/>}
       </section>
     </>}
   </>;
@@ -496,7 +520,7 @@ export function PublicationsPage() {
   const sharedError = schedule.error || publish.error || cancel.error || retry.error || reconcile.error;
   return <>
     <PageHeader title="Publications" description="Independent platform deliveries, scheduling and recovery"/>
-    <div className="filter-bar"><div className="tabs">{filters.map((value) => <button key={value} className={filter === value ? 'selected' : ''} onClick={() => setFilter(value)}>{value}</button>)}</div></div>
+    <div className="filter-bar"><Segmented className="tabs" value={filter} options={filters} onChange={setFilter}/></div>
     <MutationError error={sharedError}/>
     {data.isLoading ? <LoadingState rows={3}/> : data.isError ? <ErrorState error={data.error} onRetry={() => void data.refetch()}/> : filtered.length ?
       <div className="publication-list">{filtered.map((delivery) => <article className="publication-row publication-row-expanded" key={String(delivery.id)}>
@@ -510,12 +534,12 @@ export function PublicationsPage() {
         <StatusBadge status={delivery.status}/>
         <div className="publication-controls">
           {['ready', 'scheduled', 'queued'].includes(delivery.status) && <>
-            <label className="schedule-input"><span>Publish at</span><input type="datetime-local" value={scheduleValues[delivery.id] ?? (delivery.scheduledAt ? localInputDate(new Date(String(delivery.scheduledAt))) : '')} onChange={(e) => setScheduleValues((current) => ({ ...current, [delivery.id]: e.target.value }))}/></label>
-            <button className="secondary-button" disabled={!scheduleValues[delivery.id] || schedule.isPending} onClick={() => schedule.mutate({ id: delivery.id, at: scheduleValues[delivery.id] })}>Schedule</button>
+            <label className="schedule-input"><span>Publish at</span><Input type="datetime-local" value={scheduleValues[delivery.id] ?? (delivery.scheduledAt ? localInputDate(new Date(String(delivery.scheduledAt))) : '')} onChange={(e) => setScheduleValues((current) => ({ ...current, [delivery.id]: e.target.value }))}/></label>
+            <Button className="secondary-button" disabled={!scheduleValues[delivery.id] || schedule.isPending} onClick={() => schedule.mutate({ id: delivery.id, at: scheduleValues[delivery.id] })}>Schedule</Button>
           </>}
-          {['ready', 'scheduled', 'queued', 'needs_reauth'].includes(delivery.status) && <button className="primary-button" disabled={publish.isPending} onClick={() => setPendingAction({ id: delivery.id, action: 'publish' })}><Send size={14}/>Now</button>}
-          {['failed', 'needs_reauth'].includes(delivery.status) && <button className="secondary-button" disabled={retry.isPending} onClick={() => retry.mutate(delivery.id)}><RotateCcw size={14}/>{delivery.status === 'needs_reauth' ? 'Retry after reconnect' : 'Retry'}</button>}
-          {['queued', 'scheduled', 'ready', 'needs_reauth'].includes(delivery.status) && <button className="danger-button" disabled={cancel.isPending} onClick={() => setPendingAction({ id: delivery.id, action: 'cancel' })}>Cancel</button>}
+          {['ready', 'scheduled', 'queued', 'needs_reauth'].includes(delivery.status) && <Button className="primary-button" disabled={publish.isPending} onClick={() => setPendingAction({ id: delivery.id, action: 'publish' })}><Send size={14}/>Now</Button>}
+          {['failed', 'needs_reauth'].includes(delivery.status) && <Button className="secondary-button" disabled={retry.isPending} onClick={() => retry.mutate(delivery.id)}><RotateCcw size={14}/>{delivery.status === 'needs_reauth' ? 'Retry after reconnect' : 'Retry'}</Button>}
+          {['queued', 'scheduled', 'ready', 'needs_reauth'].includes(delivery.status) && <Button className="danger-button" disabled={cancel.isPending} onClick={() => setPendingAction({ id: delivery.id, action: 'cancel' })}>Cancel</Button>}
         {pendingAction?.id === delivery.id && <ConfirmInline
           title={pendingAction.action === 'publish' ? 'Publish this delivery now?' : 'Cancel this delivery?'}
           description={pendingAction.action === 'publish' ? 'The provider will receive this post immediately. Check the preview and target account before proceeding.' : 'The selected platform delivery will be cancelled. Other platforms are not affected.'}
@@ -526,11 +550,11 @@ export function PublicationsPage() {
           confirmLabel={pendingAction.action === 'publish' ? 'Publish now' : 'Cancel delivery'}
         />}
           {delivery.status === 'unknown' && <>
-            <label className="schedule-input"><span>Provider post ID (required if published)</span><input value={reconciliation[delivery.id]?.externalPostId ?? ''} onChange={(e) => setReconciliation((current) => ({ ...current, [delivery.id]: { externalPostId: e.target.value, permalink: current[delivery.id]?.permalink ?? '', note: current[delivery.id]?.note ?? '' } }))} placeholder="Instagram / VK post ID"/></label>
-            <label className="schedule-input"><span>Post permalink (optional)</span><input value={reconciliation[delivery.id]?.permalink ?? ''} onChange={(e) => setReconciliation((current) => ({ ...current, [delivery.id]: { externalPostId: current[delivery.id]?.externalPostId ?? '', permalink: e.target.value, note: current[delivery.id]?.note ?? '' } }))} placeholder="https://…"/></label>
-            <label className="schedule-input"><span>Verification note</span><input value={reconciliation[delivery.id]?.note ?? ''} onChange={(e) => setReconciliation((current) => ({ ...current, [delivery.id]: { externalPostId: current[delivery.id]?.externalPostId ?? '', permalink: current[delivery.id]?.permalink ?? '', note: e.target.value } }))} placeholder="How was the outcome checked?"/></label>
-            <button className="secondary-button" onClick={() => reconcile.mutate({ id: delivery.id, outcome: 'published', ...reconciliation[delivery.id], note: reconciliation[delivery.id]?.note ?? '' })} disabled={reconcile.isPending || !(reconciliation[delivery.id]?.externalPostId ?? '').trim()}>Confirm published</button>
-            <button className="danger-button" onClick={() => reconcile.mutate({ id: delivery.id, outcome: 'not_published', ...reconciliation[delivery.id], note: reconciliation[delivery.id]?.note ?? '' })} disabled={reconcile.isPending || (reconciliation[delivery.id]?.note ?? '').trim().length < 10}>Confirm not published</button>
+            <label className="schedule-input"><span>Provider post ID (required if published)</span><Input value={reconciliation[delivery.id]?.externalPostId ?? ''} onChange={(e) => setReconciliation((current) => ({ ...current, [delivery.id]: { externalPostId: e.target.value, permalink: current[delivery.id]?.permalink ?? '', note: current[delivery.id]?.note ?? '' } }))} placeholder="Instagram / VK post ID"/></label>
+            <label className="schedule-input"><span>Post permalink (optional)</span><Input value={reconciliation[delivery.id]?.permalink ?? ''} onChange={(e) => setReconciliation((current) => ({ ...current, [delivery.id]: { externalPostId: current[delivery.id]?.externalPostId ?? '', permalink: e.target.value, note: current[delivery.id]?.note ?? '' } }))} placeholder="https://…"/></label>
+            <label className="schedule-input"><span>Verification note</span><Input value={reconciliation[delivery.id]?.note ?? ''} onChange={(e) => setReconciliation((current) => ({ ...current, [delivery.id]: { externalPostId: current[delivery.id]?.externalPostId ?? '', permalink: current[delivery.id]?.permalink ?? '', note: e.target.value } }))} placeholder="How was the outcome checked?"/></label>
+            <Button className="secondary-button" onClick={() => reconcile.mutate({ id: delivery.id, outcome: 'published', ...reconciliation[delivery.id], note: reconciliation[delivery.id]?.note ?? '' })} disabled={reconcile.isPending || !(reconciliation[delivery.id]?.externalPostId ?? '').trim()}>Confirm published</Button>
+            <Button className="danger-button" onClick={() => reconcile.mutate({ id: delivery.id, outcome: 'not_published', ...reconciliation[delivery.id], note: reconciliation[delivery.id]?.note ?? '' })} disabled={reconcile.isPending || (reconciliation[delivery.id]?.note ?? '').trim().length < 10}>Confirm not published</Button>
           </>}
         </div>
       </article>)}</div> : <EmptyState title="No deliveries in this view" description="Choose another status or create a distribution from ready content."/>}
@@ -538,8 +562,8 @@ export function PublicationsPage() {
 }
 
 export function CalendarPage() {
-  const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [selectedDay, setSelectedDay] = useState(() => localDateKey(new Date()));
+  const [calendarReset, setCalendarReset] = useState(0);
   const [view, setView] = useState<'month' | 'week' | 'day' | 'agenda'>('month');
   const data = useQuery({ queryKey: ['calendar-distributions'], queryFn: () => api<Distribution[]>('/api/v1/publications/distributions?limit=100') });
   const deliveries = (data.data ?? []).flatMap((distribution) => (distribution.deliveries ?? []).map((delivery) => ({
@@ -551,7 +575,6 @@ export function CalendarPage() {
   })));
   const dated = deliveries.filter((delivery) => delivery.scheduledAt || delivery.publishedAt);
   const selectedDate = new Date(selectedDay + 'T12:00:00');
-  const monthTitle = month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   const dateForDelivery = (delivery: Delivery) => delivery.scheduledAt ?? delivery.publishedAt ?? delivery.createdAt ?? null;
   const eventsForDay = (day: string) => dated.filter((delivery) => {
     const value = dateForDelivery(delivery);
@@ -566,28 +589,16 @@ export function CalendarPage() {
     day.setDate(weekStart.getDate() + index);
     return day;
   });
-  const calendarLabel = view === 'month'
-    ? monthTitle
-    : view === 'week'
+  const calendarLabel = view === 'week'
       ? weekDays[0]?.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ' – ' + weekDays[6]?.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
       : view === 'day'
         ? selectedDate.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })
         : 'All publication activity';
   const moveRange = (delta: number) => {
-    if (view === 'month') {
-      const next = new Date(month.getFullYear(), month.getMonth() + delta, 1);
-      setMonth(next);
-      setSelectedDay(localDateKey(next));
-      return;
-    }
     const next = new Date(selectedDate);
     next.setDate(next.getDate() + delta * (view === 'week' ? 7 : view === 'day' ? 1 : 30));
     setSelectedDay(localDateKey(next));
-    setMonth(new Date(next.getFullYear(), next.getMonth(), 1));
   };
-  const dayCount = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
-  const offset = (new Date(month.getFullYear(), month.getMonth(), 1).getDay() + 6) % 7;
-  const cellCount = Math.ceil((offset + dayCount) / 7) * 7;
   const deliveryRow = (delivery: Delivery) => <div className="calendar-delivery-row" key={delivery.id}>
     <div className="publication-cover">{delivery.coverAssetId ? <img src={'/api/v1/media/assets/' + String(delivery.coverAssetId)} alt="" loading="lazy"/> : <ImageIcon size={18}/>}</div>
     <div className="publication-main"><strong>{delivery.provider.toUpperCase()} · {str(delivery.contentTitle, String(delivery.contentItemId).slice(0, 8))}</strong><span>{formatDate(dateForDelivery(delivery))}</span><span>{str(delivery.contentCaption, '')}</span></div>
@@ -595,29 +606,19 @@ export function CalendarPage() {
     {delivery.permalink && <a className="text-link" href={String(delivery.permalink)} target="_blank" rel="noreferrer"><ExternalLink size={12}/>Open</a>}
   </div>;
   return <>
-    <PageHeader title="Calendar" description="Publication schedule in your local timezone" action={<div className="calendar-nav"><button className="icon-button" onClick={() => moveRange(-1)} aria-label="Previous period"><ArrowLeft size={16}/></button><strong>{calendarLabel}</strong><button className="icon-button" onClick={() => moveRange(1)} aria-label="Next period"><ArrowRight size={16}/></button></div>}/>
-    <div className="calendar-toolbar"><div className="tabs">{(['month', 'week', 'day', 'agenda'] as const).map((mode) => <button key={mode} className={view === mode ? 'selected' : ''} onClick={() => setView(mode)}>{mode}</button>)}</div><button className="secondary-button" onClick={() => { const today = new Date(); setSelectedDay(localDateKey(today)); setMonth(new Date(today.getFullYear(), today.getMonth(), 1)); }}>{'Today'}</button></div>
+    <PageHeader title="Calendar" description="Publication schedule in your local timezone" action={view !== 'month' && <div className="calendar-nav"><Button className="icon-button" onClick={() => moveRange(-1)} aria-label="Previous period"><ArrowLeft size={16}/></Button><strong>{calendarLabel}</strong><Button className="icon-button" onClick={() => moveRange(1)} aria-label="Next period"><ArrowRight size={16}/></Button></div>}/>
+    <div className="calendar-toolbar"><Segmented className="tabs" value={view} options={['month', 'week', 'day', 'agenda']} onChange={(value) => setView(value as typeof view)}/><Button className="secondary-button" onClick={() => { setSelectedDay(localDateKey(new Date())); setCalendarReset((value) => value + 1); }}>{'Today'}</Button></div>
     {data.isLoading ? <LoadingState rows={2}/> : data.isError ? <ErrorState error={data.error} onRetry={() => void data.refetch()}/> : <>
-      {view === 'month' && <section className="panel calendar-panel">
-        <div className="calendar-grid calendar-weekdays">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => <div key={day}>{day}</div>)}</div>
-        <div className="calendar-grid">{Array.from({ length: cellCount }, (_, index) => {
-          const dayNumber = index - offset + 1;
-          const valid = dayNumber >= 1 && dayNumber <= dayCount;
-          const date = valid ? new Date(month.getFullYear(), month.getMonth(), dayNumber) : null;
-          const key = date ? localDateKey(date) : '';
-          const events = date ? eventsForDay(key) : [];
-          return <button key={index} className={'calendar-cell' + (key === selectedDay ? ' selected' : '') + (!valid ? ' outside' : '')} disabled={!valid} onClick={() => setSelectedDay(key)}>
-            <span>{valid ? dayNumber : ''}</span>{events.slice(0, 3).map((event) => <small key={event.id} className={'calendar-event ' + statusTone(event.status)}>{event.provider}</small>)}{events.length > 3 && <small className="muted-caption">+{events.length - 3} more</small>}
-          </button>;
-        })}</div>
-      </section>}
+      {view === 'month' && <Calendar key={calendarReset} className="calendar-ant" onPanelChange={(date) => setSelectedDay(date.format('YYYY-MM-DD'))} cellRender={(current, info) => info.type === 'date' ? <>
+        {info.originNode}<div className="calendar-event-list">{eventsForDay(current.format('YYYY-MM-DD')).slice(0, 3).map((event) => <Tag key={event.id} color={statusTone(event.status) === 'neutral' ? 'default' : statusTone(event.status)}>{event.provider}</Tag>)}</div>
+      </> : info.originNode} onSelect={(date) => setSelectedDay(date.format('YYYY-MM-DD'))}/>}
       {view === 'week' && <section className="week-calendar-grid">{weekDays.map((date) => {
         const key = localDateKey(date);
         const events = eventsForDay(key);
-        return <button className={'week-day-column' + (key === selectedDay ? ' selected' : '')} key={key} onClick={() => { setSelectedDay(key); setMonth(new Date(date.getFullYear(), date.getMonth(), 1)); }}>
+        return <Button className={'week-day-column' + (key === selectedDay ? ' selected' : '')} key={key} onClick={() => setSelectedDay(key)}>
           <span>{date.toLocaleDateString(undefined, { weekday: 'short' })}</span><strong>{date.getDate()}</strong><small>{events.length} deliveries</small>
           {events.map((event) => <div className={'week-event ' + statusTone(event.status)} key={event.id}><b>{event.provider.toUpperCase()}</b><span>{str(event.contentTitle, 'Untitled')}</span><small>{formatDate(dateForDelivery(event))}</small></div>)}
-        </button>;
+        </Button>;
       })}</section>}
       {view === 'day' && <section className="panel calendar-day-panel"><div className="panel-header"><h2>{selectedDate.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</h2><span className="muted-caption">{selectedEvents.length} deliveries</span></div>
         {selectedEvents.length ? selectedEvents.map(deliveryRow) : <EmptyState title="No deliveries on this day" description="Scheduled and published deliveries will appear here."/>}
@@ -759,9 +760,9 @@ export function AnalyticsPage() {
   const publications = useQuery({ queryKey: ['analytics-publications', from, to], queryFn: () => api<Json>('/api/v1/analytics/publications' + query), enabled: Boolean(from && to) });
   return <>
     <PageHeader title="Analytics" description="Operational metrics from persisted production and publication records"/>
-    <div className="filter-bar analytics-range"><label>From<input className="text-input" type="date" value={from} onChange={(e) => setFrom(e.target.value)}/></label><label>To<input className="text-input" type="date" value={to} onChange={(e) => setTo(e.target.value)}/></label></div>
+    <div className="filter-bar analytics-range"><label>From<Input className="text-input" type="date" value={from} onChange={(e) => setFrom(e.target.value)}/></label><label>To<Input className="text-input" type="date" value={to} onChange={(e) => setTo(e.target.value)}/></label></div>
     {analytics.isLoading || generation.isLoading || publications.isLoading ? <LoadingState rows={4}/> : analytics.isError ? <ErrorState error={analytics.error} onRetry={() => void analytics.refetch()}/> : <>
-      <section className="kpi-grid analytics-kpis"><div className="stat-card"><span>Content created</span><strong>{num(analytics.data?.contentCreated)}</strong></div><div className="stat-card"><span>Generations</span><strong>{num(analytics.data?.generations)}</strong></div><div className="stat-card"><span>Deliveries</span><strong>{num(analytics.data?.deliveries)}</strong></div><div className="stat-card"><span>Average generation</span><strong>{Number(generation.data?.averageDurationSeconds ?? 0).toFixed(1)}s</strong></div></section>
+      <section className="kpi-grid analytics-kpis"><Card className="stat-card"><span>Content created</span><strong>{num(analytics.data?.contentCreated)}</strong></Card><Card className="stat-card"><span>Generations</span><strong>{num(analytics.data?.generations)}</strong></Card><Card className="stat-card"><span>Deliveries</span><strong>{num(analytics.data?.deliveries)}</strong></Card><Card className="stat-card"><span>Average generation</span><strong>{Number(generation.data?.averageDurationSeconds ?? 0).toFixed(1)}s</strong></Card></section>
       <section className="analytics-grid"><div className="panel"><div className="panel-header"><h2>Generation statuses</h2></div><BarList rows={list(generation.data?.statuses)}/></div>
         <div className="panel"><div className="panel-header"><h2>Publication statuses</h2></div><BarList rows={list(publications.data?.statuses)}/></div>
         <div className="panel"><div className="panel-header"><h2>Publications by platform</h2></div><BarList rows={list(publications.data?.providers)} labelKey="provider"/></div>
@@ -782,7 +783,7 @@ export function ActivityPage() {
   });
   return <>
     <PageHeader title="Activity" description="Audit and operational event history"/>
-    <div className="filter-bar"><select className="text-input" value={category} onChange={(e) => setCategory(e.target.value)}><option value="">All categories</option><option value="generation_run">Generation</option><option value="publication_delivery">Publishing</option><option value="prompt">Prompts</option><option value="content">Content</option><option value="system">System</option></select><input className="text-input" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search activity"/></div>
+    <div className="filter-bar"><Select className="text-input" value={category} onChange={setCategory} options={[{ value: '', label: 'All categories' }, { value: 'generation_run', label: 'Generation' }, { value: 'publication_delivery', label: 'Publishing' }, { value: 'prompt', label: 'Prompts' }, { value: 'content', label: 'Content' }, { value: 'system', label: 'System' }]}/><Input className="text-input" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search activity"/></div>
     {activity.isLoading ? <LoadingState rows={3}/> : activity.isError ? <ErrorState error={activity.error} onRetry={() => void activity.refetch()}/> :
       activity.data?.length ? <div className="timeline activity-timeline">{activity.data.map((event) => <div className="timeline-item" key={String(event.id)}><span className="timeline-dot"/><div><strong>{str(event.event_type)}</strong><span>{formatDate(event.created_at)} · {str(event.subject_type)} {str(event.subject_id, '')}</span><pre>{JSON.stringify(event.metadata ?? {}, null, 2)}</pre></div></div>)}</div> :
       <EmptyState title="No matching events" description="Try clearing the category or search filters."/>}
@@ -824,18 +825,18 @@ export function SettingsPage() {
   const update = (patch: Partial<ScheduleSettings>) => setForm((current) => current ? { ...current, ...patch } : current);
   if (schedule.isLoading) return <LoadingState rows={2}/>;
   if (schedule.isError) return <ErrorState error={schedule.error} onRetry={() => void schedule.refetch()}/>;
-  if (!form) return <EmptyState title="Schedule settings unavailable" description="The backend returned no generation schedule configuration." action={<button className="secondary-button" onClick={() => void schedule.refetch()}>Reload settings</button>}/>;
+  if (!form) return <EmptyState title="Schedule settings unavailable" description="The backend returned no generation schedule configuration." action={<Button className="secondary-button" onClick={() => void schedule.refetch()}>Reload settings</Button>}/>;
   const days = [{ id: 1, label: 'Mon' }, { id: 2, label: 'Tue' }, { id: 3, label: 'Wed' }, { id: 4, label: 'Thu' }, { id: 5, label: 'Fri' }, { id: 6, label: 'Sat' }, { id: 7, label: 'Sun' }];
   return <>
     <PageHeader title="Settings" description="Generation operating window and system configuration"/>
     <div className="settings-grid"><section className="panel settings-form"><h2>Generation schedule</h2>
-      <label>Timezone<input className="text-input" value={form.timezone} onChange={(e) => update({ timezone: e.target.value })} placeholder="Europe/Amsterdam"/></label>
-      <div className="editor-row"><label>Window starts<input className="text-input" type="time" value={form.windowStart} onChange={(e) => update({ windowStart: e.target.value })}/></label><label>Window ends<input className="text-input" type="time" value={form.windowEnd} onChange={(e) => update({ windowEnd: e.target.value })}/></label></div>
-      <label>Daily generation quota<input className="text-input" type="number" min={1} max={24} value={form.dailyQuota} onChange={(e) => update({ dailyQuota: Number(e.target.value) })}/></label>
-      <div><span className="field-label">Active days</span><div className="day-picker">{days.map((day) => <button key={day.id} className={form.activeDays.includes(day.id) ? 'selected' : ''} onClick={() => update({ activeDays: form.activeDays.includes(day.id) ? form.activeDays.filter((value) => value !== day.id) : [...form.activeDays, day.id].sort() })}>{day.label}</button>)}</div></div>
-      <div className="toggle-row"><div><strong>Pause generation</strong><span>Stop scheduled generation runs</span></div><button className={form.paused ? 'toggle on' : 'toggle'} aria-pressed={form.paused} onClick={() => update({ paused: !form.paused })}><span/></button></div>
+      <label>Timezone<Input className="text-input" value={form.timezone} onChange={(e) => update({ timezone: e.target.value })} placeholder="Europe/Amsterdam"/></label>
+      <div className="editor-row"><label>Window starts<Input className="text-input" type="time" value={form.windowStart} onChange={(e) => update({ windowStart: e.target.value })}/></label><label>Window ends<Input className="text-input" type="time" value={form.windowEnd} onChange={(e) => update({ windowEnd: e.target.value })}/></label></div>
+      <label>Daily generation quota<InputNumber className="text-input" min={1} max={24} value={form.dailyQuota} onChange={(value) => update({ dailyQuota: value ?? 0 })}/></label>
+      <div><span className="field-label">Active days</span><Checkbox.Group className="day-picker" options={days.map((day) => ({ label: day.label, value: day.id }))} value={form.activeDays} onChange={(values) => update({ activeDays: values.filter((value): value is number => typeof value === 'number').sort() })}/></div>
+      <div className="toggle-row"><div><strong>Pause generation</strong><span>Stop scheduled generation runs</span></div><Switch checked={form.paused} onChange={(paused) => update({ paused })}/></div>
       <MutationError error={mutation.error}/>
-      <div className="card-actions"><button className="secondary-button" onClick={() => setForm(schedule.data ?? null)}>Reset</button><button className="primary-button" disabled={mutation.isPending || !form.activeDays.length} onClick={() => mutation.mutate(form)}><Save size={15}/>{mutation.isPending ? 'Saving…' : 'Save settings'}</button></div>
+      <div className="card-actions"><Button className="secondary-button" onClick={() => setForm(schedule.data ?? null)}>Reset</Button><Button className="primary-button" disabled={mutation.isPending || !form.activeDays.length} onClick={() => mutation.mutate(form)}><Save size={15}/>{mutation.isPending ? 'Saving…' : 'Save settings'}</Button></div>
       {status.isError ? <ErrorState error={status.error} onRetry={() => void status.refetch()}/> : status.data && <div className="schedule-status">
         <div className="schedule-status-heading"><strong>Scheduler runtime</strong><StatusBadge status={status.data.enabled === false ? 'disabled' : status.data.paused ? 'paused' : status.data.activeToday ? 'active' : 'inactive'}/></div>
         {status.data.enabled === false && <span className="error-text">Generation scheduler is disabled by GENERATION_SCHEDULER_ENABLED in the server environment. Database settings cannot override this safety switch.</span>}
@@ -844,16 +845,16 @@ export function SettingsPage() {
       </div>}
     </section>
     <section className="panel settings-form"><div><h2>Publishing defaults</h2><p className="muted-caption">Choose the social channels that receive newly generated comics after quality review. Existing distributions are not changed.</p></div>
-      {publicationPreferences.isLoading ? <div className="skeleton-line"/> : publicationPreferences.isError ? <ErrorState error={publicationPreferences.error} onRetry={() => void publicationPreferences.refetch()}/> : <>
-        <label className="provider-setting"><input type="checkbox" checked={defaultProviders.includes('instagram')} onChange={(event) => setDefaultProviders((current) => event.target.checked ? [...current, 'instagram'] : current.filter((value) => value !== 'instagram'))}/><span><strong>Instagram</strong><small>Publish to the connected Instagram professional account.</small></span></label>
-        <label className="provider-setting"><input type="checkbox" checked={defaultProviders.includes('vk')} onChange={(event) => setDefaultProviders((current) => event.target.checked ? [...current, 'vk'] : current.filter((value) => value !== 'vk'))}/><span><strong>VK</strong><small>Publish to the connected VK destination.</small></span></label>
+      {publicationPreferences.isLoading ? <Skeleton active paragraph={false}/> : publicationPreferences.isError ? <ErrorState error={publicationPreferences.error} onRetry={() => void publicationPreferences.refetch()}/> : <>
+        <div className="provider-setting"><Checkbox checked={defaultProviders.includes('instagram')} onChange={(event) => setDefaultProviders((current) => event.target.checked ? [...current, 'instagram'] : current.filter((value) => value !== 'instagram'))}>Instagram</Checkbox><span><strong>Instagram</strong><small>Publish to the connected Instagram professional account.</small></span></div>
+        <div className="provider-setting"><Checkbox checked={defaultProviders.includes('vk')} onChange={(event) => setDefaultProviders((current) => event.target.checked ? [...current, 'vk'] : current.filter((value) => value !== 'vk'))}>VK</Checkbox><span><strong>VK</strong><small>Publish to the connected VK destination.</small></span></div>
         <MutationError error={publicationPreferencesMutation.error}/>
-        <div className="card-actions"><button className="secondary-button" onClick={() => setDefaultProviders(publicationPreferences.data?.defaultProviders ?? ['instagram', 'vk'])}>Reset</button><button className="primary-button" disabled={!defaultProviders.length || publicationPreferencesMutation.isPending || JSON.stringify(defaultProviders.slice().sort()) === JSON.stringify((publicationPreferences.data?.defaultProviders ?? ['instagram', 'vk']).slice().sort())} onClick={() => publicationPreferencesMutation.mutate(defaultProviders)}><Save size={15}/>{publicationPreferencesMutation.isPending ? 'Saving…' : 'Save publishing defaults'}</button></div>
+        <div className="card-actions"><Button className="secondary-button" onClick={() => setDefaultProviders(publicationPreferences.data?.defaultProviders ?? ['instagram', 'vk'])}>Reset</Button><Button className="primary-button" disabled={!defaultProviders.length || publicationPreferencesMutation.isPending || JSON.stringify(defaultProviders.slice().sort()) === JSON.stringify((publicationPreferences.data?.defaultProviders ?? ['instagram', 'vk']).slice().sort())} onClick={() => publicationPreferencesMutation.mutate(defaultProviders)}><Save size={15}/>{publicationPreferencesMutation.isPending ? 'Saving…' : 'Save publishing defaults'}</Button></div>
         {!defaultProviders.length && <span className="error-text">Select at least one destination.</span>}
         <span className="muted-caption">Unconnected selected accounts remain visible as deliveries requiring account connection. You can connect them in Connections and retry.</span>
       </>}
     </section>
-        <section className="panel settings-form"><h2>System health</h2>{health.isLoading ? <div className="skeleton-line"/> : health.isError ? <ErrorState error={health.error}/> : <>
+        <section className="panel settings-form"><h2>System health</h2>{health.isLoading ? <Skeleton active paragraph={false}/> : health.isError ? <ErrorState error={health.error}/> : <>
       <HealthRow label="Backend" value={str(health.data?.status)}/>
       <HealthRow label="Database" value={str((health.data?.checks as Json | undefined)?.database)}/>
       <HealthRow label="Redis" value={str((health.data?.checks as Json | undefined)?.redis)}/>

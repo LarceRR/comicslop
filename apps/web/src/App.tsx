@@ -6,6 +6,7 @@ import {
   CirclePlus, Database, Film, LayoutDashboard, Link2, LogOut, Menu,
   Search, Settings, ShieldCheck, Sparkles, X,
 } from 'lucide-react';
+import { Alert, Button, Empty, Input, Popover, Skeleton } from 'antd';
 import { ApiError, api } from './api';
 import { useUiStore } from './store';
 import {
@@ -53,9 +54,9 @@ function LoginScreen() {
   return <main className="login-screen"><form className="login-card" onSubmit={submit}>
     <div className="brand-mark">C</div><span className="eyebrow">COMICSLOP · CONTROL ROOM</span>
     <h1>Welcome back.</h1><p>Sign in with the owner password to control production and publishing.</p>
-    <label>Owner password<input className="text-input" type="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)}/></label>
-    {errorText && <div className="inline-error">{errorText}</div>}
-    <button className="primary-button" type="submit" disabled={!password || login.isPending}>{login.isPending ? 'Signing in…' : 'Sign in'}</button>
+    <label>Owner password<Input.Password className="text-input" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)}/></label>
+    {errorText && <Alert className="inline-error" type="error" showIcon message={errorText}/>}
+    <Button className="primary-button" htmlType="submit" disabled={!password || login.isPending}>{login.isPending ? 'Signing in…' : 'Sign in'}</Button>
     <small>Access is protected by the existing HttpOnly owner session. No password is stored in the browser.</small>
   </form></main>;
 }
@@ -127,10 +128,10 @@ function AppShell({ children }: { children: ReactNode }) {
   };
 
   return <div className={sidebarCollapsed ? 'app-shell collapsed' : 'app-shell'}>
-    {mobileOpen && <button className="drawer-backdrop" aria-label="Close navigation" onClick={() => setMobileOpen(false)}/>}
+    {mobileOpen && <Button className="drawer-backdrop" aria-label="Close navigation" onClick={() => setMobileOpen(false)}/>}
     <aside className={mobileOpen ? 'sidebar open' : 'sidebar'}>
       <div className="brand"><div className="brand-mark">C</div>{!sidebarCollapsed && <div><strong>COMICSLOP</strong><span>CONTROL ROOM</span></div>}
-        <button className="icon-button mobile-close" onClick={() => setMobileOpen(false)} aria-label="Close"><X size={18}/></button>
+        <Button className="icon-button mobile-close" onClick={() => setMobileOpen(false)} aria-label="Close"><X size={18}/></Button>
       </div>
       <nav>{navSections.map((section) => <div className="nav-section" key={section.label}>
         {!sidebarCollapsed && <div className="nav-label">{section.label}</div>}
@@ -139,24 +140,26 @@ function AppShell({ children }: { children: ReactNode }) {
         </NavLink>)}
       </div>)}</nav>
       <div className="sidebar-bottom"><div className="owner-indicator"><ShieldCheck size={15}/>{!sidebarCollapsed && <span>Owner session active</span>}</div>
-        <button className="collapse-button" onClick={() => setSidebarCollapsed(!sidebarCollapsed)} aria-label="Collapse sidebar">{sidebarCollapsed ? <ChevronRight size={16}/> : <><ChevronLeft size={16}/><span>Collapse</span></>}</button>
+        <Button className="collapse-button" onClick={() => setSidebarCollapsed(!sidebarCollapsed)} aria-label="Collapse sidebar">{sidebarCollapsed ? <ChevronRight size={16}/> : <><ChevronLeft size={16}/><span>Collapse</span></>}</Button>
       </div>
     </aside>
     <main>
       <header className="topbar">
-        <button className="icon-button menu-button" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><Menu size={20}/></button>
+        <Button className="icon-button menu-button" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><Menu size={20}/></Button>
         <div className="page-name">{title}</div>
-        <form className="global-search" onSubmit={search}><Search size={16}/><input placeholder="Search content and captions" value={globalSearch} onChange={(e) => setGlobalSearch(e.target.value)}/></form>
+        <form className="global-search" onSubmit={search}><Search size={16}/><Input variant="borderless" placeholder="Search content and captions" value={globalSearch} onChange={(e) => setGlobalSearch(e.target.value)}/></form>
         <div className={health.data?.status === 'ok' ? 'system-status' : 'system-status degraded'}><span className="status-dot"/>{health.data?.status === 'ok' ? 'System operational' : health.isLoading ? 'Checking system' : 'System degraded'}</div>
-        <div className="notification-anchor"><button className="icon-button notification-button" aria-label="Notifications" aria-expanded={notificationsOpen} onClick={() => setNotificationsOpen(!notificationsOpen)}><Bell size={18}/>{unread > 0 && <span className="notification-count">{unread > 99 ? '99+' : unread}</span>}</button>
-          {notificationsOpen && <section className="notification-popover"><div className="panel-header"><h2>Notifications</h2><button className="text-link" onClick={() => void queryClient.invalidateQueries({ queryKey: ['notifications'] })}>Refresh</button></div>
-            {notifications.isLoading ? <div className="skeleton-line"/> : notifications.isError ? <div className="popover-message">Could not load notifications.</div> : notifications.data?.length ? notifications.data.map((item) => <button key={item.id} className={item.read_at ? 'notification-item read' : 'notification-item'} onClick={() => { if (!item.read_at) markRead.mutate(item.id); if (item.link) navigate(String(item.link)); setNotificationsOpen(false); }}>
+        <Popover placement="bottomRight" trigger="click" open={notificationsOpen} onOpenChange={setNotificationsOpen}
+          title={<div className="panel-header"><h2>Notifications</h2><Button type="link" onClick={() => void queryClient.invalidateQueries({ queryKey: ['notifications'] })}>Refresh</Button></div>}
+          content={<section className="notification-popover">
+            {notifications.isLoading ? <Skeleton active paragraph={{ rows: 2 }}/> : notifications.isError ? <Alert type="error" showIcon message="Could not load notifications."/> : notifications.data?.length ? notifications.data.map((item) => <Button type="text" key={item.id} className={item.read_at ? 'notification-item read' : 'notification-item'} onClick={() => { if (!item.read_at) markRead.mutate(item.id); if (item.link) navigate(String(item.link)); setNotificationsOpen(false); }}>
               <span className="notification-dot"/><span><strong>{item.title}</strong><small>{item.description}</small><small>{new Date(String(item.created_at)).toLocaleString()}</small></span>
-            </button>) : <div className="popover-message">No notifications yet.</div>}
-          </section>}
-        </div>
-        <button className="icon-button" aria-label="Sign out" title="Sign out" onClick={() => logout.mutate()} disabled={logout.isPending}><LogOut size={17}/></button>
-        <NavLink className="primary-button" to="/generation"><CirclePlus size={17}/>Generate</NavLink>
+            </Button>) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No notifications yet."/>}
+          </section>}>
+          <Button className="icon-button notification-button" aria-label="Notifications" aria-expanded={notificationsOpen}><Bell size={18}/>{unread > 0 && <span className="notification-count">{unread > 99 ? '99+' : unread}</span>}</Button>
+        </Popover>
+        <Button className="icon-button" aria-label="Sign out" title="Sign out" onClick={() => logout.mutate()} disabled={logout.isPending}><LogOut size={17}/></Button>
+        <Button type="primary" className="primary-button" icon={<CirclePlus size={17}/>} onClick={() => navigate('/generation')}>Generate</Button>
       </header>
       <div className="content-area">{children}</div>
     </main>
@@ -174,7 +177,7 @@ export function App() {
   if (session.isError) {
     const isUnauthorized = session.error instanceof ApiError && session.error.status === 401;
     if (isUnauthorized) return <LoginScreen/>;
-    return <main className="boot-screen"><div className="login-card"><AlertTriangle/><h1>Control room unavailable</h1><p>{session.error instanceof Error ? session.error.message : 'The owner session could not be verified.'}</p><button className="primary-button" onClick={() => void session.refetch()}>Retry</button></div></main>;
+    return <main className="boot-screen"><div className="login-card"><AlertTriangle/><h1>Control room unavailable</h1><p>{session.error instanceof Error ? session.error.message : 'The owner session could not be verified.'}</p><Button className="primary-button" onClick={() => void session.refetch()}>Retry</Button></div></main>;
   }
   return <AppShell><Routes>
     <Route path="/" element={<Overview/>}/>

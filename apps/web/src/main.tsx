@@ -15,7 +15,7 @@ const queryClient = new QueryClient({
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ConfigProvider theme={{
+    <ConfigProvider wave={{ disabled: true }} theme={{
       algorithm: antdTheme.darkAlgorithm,
       token: {
         colorPrimary: '#D89552',
