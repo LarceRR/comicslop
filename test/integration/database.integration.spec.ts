@@ -93,7 +93,6 @@ describe('PostgreSQL integration', () => {
       {} as never,
       {} as never,
       {} as never,
-      {} as never,
       config,
     );
     await pool.query(
@@ -149,7 +148,6 @@ describe('PostgreSQL integration', () => {
     const prefix = 'quota-cancel-' + randomUUID();
     const service = new ProductionService(
       pool,
-      {} as never,
       {} as never,
       {} as never,
       {} as never,
