@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Badge, Button, Card, Col, Descriptions, Divider, Empty, Image, Input, Popconfirm, Rate, Row, Select, Space, Spin, Steps, Switch, Table, Tag, Timeline, Typography, message } from 'antd';
 import { api } from './api';
@@ -30,9 +30,15 @@ function JsonView({ value }: { value: unknown }) {
 }
 
 function StageOutputView({ input, value, status }: { input: unknown; value: unknown; status: string }) {
+  const rawResponseRef = useRef<HTMLPreElement | null>(null);
   const { rawModelResponse, serverExtracted, validationErrors, ...resultSummary } = object(value);
   const modelRequest = object(input).modelRequest ?? input;
   const extracted = serverExtracted ?? (Object.keys(resultSummary).length ? resultSummary : undefined);
+
+  useEffect(() => {
+    const element = rawResponseRef.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  }, [rawModelResponse]);
   return <Row gutter={[8, 8]} style={{ marginTop: 8 }}>
     <Col xs={24} lg={8}>
       <Card size="small" title="Запрос модели" styles={{ body: { padding: 8 } }}>
@@ -44,7 +50,7 @@ function StageOutputView({ input, value, status }: { input: unknown; value: unkn
         {rawModelResponse === undefined
           ? <Typography.Text type="secondary">{status === 'started' ? 'Ожидание потока ответа…' : 'Провайдер не передал текст ответа'}</Typography.Text>
           : typeof rawModelResponse === 'string'
-            ? <pre style={{ margin: 0, maxHeight: 420, overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', color: '#d8dce2', fontSize: 12, lineHeight: 1.55 }}>{rawModelResponse}</pre>
+            ? <pre ref={rawResponseRef} style={{ margin: 0, maxHeight: 420, overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', color: '#d8dce2', fontSize: 12, lineHeight: 1.55 }}>{rawModelResponse}</pre>
             : <JsonView value={rawModelResponse}/>}
       </Card>
     </Col>
@@ -92,7 +98,7 @@ export function ProductionPage() {
   const schedule = useQuery({ queryKey: ['schedule-status'], queryFn: () => api<Data>('/api/v1/schedule/status'), refetchInterval: 15000 });
   useEffect(() => { if (!selectedId && runs.data?.[0]?.id) setSelectedId(runs.data[0].id); }, [runs.data, selectedId]);
 
-  const detail = useQuery({ queryKey: ['run-detail', selectedId], queryFn: () => api<Data>('/api/v1/production/runs/' + selectedId), enabled: !!selectedId, refetchInterval: 2500 });
+  const detail = useQuery({ queryKey: ['run-detail', selectedId], queryFn: () => api<Data>('/api/v1/production/runs/' + selectedId), enabled: !!selectedId, refetchInterval: (query) => query.state.data?.status === 'running' ? 1000 : 2500 });
   const run = detail.data;
   const contentId = typeof run?.contentItemId === 'string' ? run.contentItemId : '';
   const content = useQuery({ queryKey: ['production-content', contentId], queryFn: () => api<Content>('/api/v1/content/' + contentId), enabled: !!contentId });
