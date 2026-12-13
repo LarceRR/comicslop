@@ -28,6 +28,10 @@ interface InstagramAccountResponse {
     message?: string;
     type?: string;
     code?: number;
+    error_subcode?: number;
+    fbtrace_id?: string;
+    error_user_title?: string;
+    error_user_msg?: string;
   };
 }
 
@@ -121,7 +125,22 @@ async function validateInstagramAccount(
   const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
   const payload = (await response.json().catch(() => null)) as InstagramAccountResponse | null;
   if (!response.ok || !payload || payload.error) {
-    const detail = payload?.error?.message ?? 'HTTP ' + String(response.status);
+    const metaError = payload?.error;
+    const diagnostics = [
+      metaError?.type ? 'type=' + metaError.type : undefined,
+      typeof metaError?.code === 'number' ? 'code=' + String(metaError.code) : undefined,
+      typeof metaError?.error_subcode === 'number'
+        ? 'subcode=' + String(metaError.error_subcode)
+        : undefined,
+      metaError?.fbtrace_id ? 'fbtrace_id=' + metaError.fbtrace_id : undefined,
+      !response.ok ? 'HTTP=' + String(response.status) : undefined,
+    ].filter((value): value is string => Boolean(value));
+    const detail = [
+      metaError?.message ?? 'HTTP ' + String(response.status),
+      ...diagnostics,
+      metaError?.error_user_title,
+      metaError?.error_user_msg,
+    ].filter((value): value is string => Boolean(value)).join(' | ');
     throw new Error('Instagram Graph API account validation failed: ' + detail);
   }
   if (payload.id !== accountId) {
