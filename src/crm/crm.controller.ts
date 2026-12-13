@@ -57,6 +57,11 @@ export class CrmController {
     return this.crm.contentGet(id);
   }
 
+  @Post('content/:id/rating')
+  contentRating(@Param('id', new ParseUUIDPipe()) id: string, @Body() body: Record<string, unknown>) {
+    return this.crm.rateContent(id, body);
+  }
+
   @Patch('content/:id')
   contentPatch(
     @Param('id', new ParseUUIDPipe()) id: string,

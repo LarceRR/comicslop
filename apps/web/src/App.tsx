@@ -31,12 +31,12 @@ import {
   CalendarPage,
   ConnectionsPage,
   ContentPage,
-  GenerationPage,
   Overview,
   PromptsPage,
   PublicationsPage,
   SettingsPage,
 } from './pages';
+import { ProductionPage } from './ProductionPage';
 
 type Json = Record<string, unknown>;
 type Notification = Json & {
@@ -151,6 +151,8 @@ function AppShell({ children }: { children: ReactNode }) {
       'generation.completed',
       'generation.failed',
       'generation.qa_failed',
+      'generation.awaiting_approval',
+      'generation.pipeline_settings_updated',
       'publication.published',
       'publication.failed',
       'publication.unknown',
@@ -439,7 +441,7 @@ export function App() {
       <Routes>
         <Route path="/" element={<Overview />} />
         <Route path="/content" element={<ContentPage />} />
-        <Route path="/generation" element={<GenerationPage />} />
+        <Route path="/generation" element={<ProductionPage />} />
         <Route path="/prompts" element={<PromptsPage />} />
         <Route path="/publications" element={<PublicationsPage />} />
         <Route path="/calendar" element={<CalendarPage />} />
