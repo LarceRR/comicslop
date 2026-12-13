@@ -358,7 +358,7 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
     if (provider === 'openrouter' && !model.endsWith(':free')) {
       throw new Error('OpenRouter text generation only allows free models ending in :free');
     }
-    const parameters = { temperature: 0.55, max_tokens: maxTokens, min_tokens: 0, top_p: 0.9, top_k: 50 };
+    const parameters = { temperature: 0.55, max_tokens: maxTokens, top_p: 0.9 };
     const actualPrompt = 'SYSTEM:\n' + systemPrompt + '\n\nUSER:\n' + prompt;
     const messages = [
       { role: 'system', content: systemPrompt },
