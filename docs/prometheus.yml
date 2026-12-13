@@ -1,0 +1,16 @@
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+rule_files:
+  - prometheus-alerts.yml
+
+scrape_configs:
+  - job_name: comicslop
+    metrics_path: /api/v1/operations/metrics
+    static_configs:
+      # Replace this target with the private API address in your deployment.
+      - targets: ['comicslop-api:3000']
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/comicslop-metrics-token
