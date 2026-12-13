@@ -1,7 +1,7 @@
 import Replicate from 'replicate';
 import sharp from 'sharp';
 import type { ConfigService } from '@nestjs/config';
-import { ReplicateImageGenerationProvider, ReplicateTextGenerationProvider } from './text-providers';
+import { MultiProviderTextGenerationProvider, ReplicateImageGenerationProvider } from './text-providers';
 
 jest.mock('replicate', () => ({ __esModule: true, default: jest.fn() }));
 
@@ -13,6 +13,19 @@ function config(values: Record<string, string>): ConfigService {
   return { get: (key: string, fallback?: string) => values[key] ?? fallback } as unknown as ConfigService;
 }
 
+function openRouterStreamResponse(events: unknown[]): Response {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const event of events) {
+        controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
+      }
+      controller.enqueue(new TextEncoder().encode('data: [DONE]\n\n'));
+      controller.close();
+    },
+  });
+  return { ok: true, body } as Response;
+}
+
 describe('Replicate generation providers', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -21,23 +34,144 @@ describe('Replicate generation providers', () => {
   });
 
   it('uses the configured text model and parses a social idea JSON object', async () => {
-    run.mockResolvedValue(['{"topic":"A difficult everyday choice","audience":"Adults","emotionalTone":"Nostalgic","hook":"A familiar object reveals an old promise.","conflict":"A family must decide what to keep.","coreMessage":"Small memories matter.","sharePotential":"Many people recognize the feeling."}']);
-    const provider = new ReplicateTextGenerationProvider(config({
+    const rawResponse = '{"topic":"A difficult everyday choice","audience":"Adults","emotionalTone":"Nostalgic","hook":"A familiar object reveals an old promise.","conflict":"A family must decide what to keep.","coreMessage":"Small memories matter.","sharePotential":"Many people recognize the feeling."}';
+    run.mockImplementationOnce(async (_model, _options, progress) => {
+      progress({ output: ['partial model response'] });
+      return [rawResponse];
+    });
+    const provider = new MultiProviderTextGenerationProvider(config({
       REPLICATE_API_TOKEN: 'test-token',
       REPLICATE_TEXT_MODEL: 'ibm-granite/granite-3.1-8b-instruct',
     }), database() as never);
-    const idea = await provider.generateIdea('Create a social comic');
+    const onRawResponse = jest.fn();
+    const idea = await provider.generateIdea('Create a social comic', {
+      generationRunId: 'run-id',
+      stage: 'idea_generation',
+      textProvider: 'replicate',
+      onRawResponse,
+    });
     expect(idea.topic).toBe('A difficult everyday choice');
+    expect(onRawResponse).toHaveBeenNthCalledWith(1, ['partial model response']);
+    expect(onRawResponse).toHaveBeenLastCalledWith([rawResponse]);
     expect(replicateConstructor).toHaveBeenCalledWith({ auth: 'test-token' });
     expect(run).toHaveBeenCalledWith('ibm-granite/granite-3.1-8b-instruct', expect.objectContaining({
       input: expect.objectContaining({ prompt: expect.stringContaining('USER:\nCreative brief:'), max_tokens: 1800 }),
+      wait: { mode: 'block', timeout: 60 },
     }));
   });
 
   it('fails clearly when the Replicate token is missing', async () => {
-    const provider = new ReplicateTextGenerationProvider(config({}), database() as never);
+    const provider = new MultiProviderTextGenerationProvider(config({}), database() as never);
     await expect(provider.generateIdea('Create a social comic')).rejects.toThrow('REPLICATE_API_TOKEN is required');
     expect(replicateConstructor).not.toHaveBeenCalled();
+  });
+
+  it('uses the selected free OpenRouter model and parses its chat completion', async () => {
+    const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
+      ...openRouterStreamResponse([{
+        choices: [{
+          delta: {
+            content: '{"topic":"A difficult everyday choice","audience":"Adults","emotionalTone":"Nostalgic","hook":"A familiar object reveals an old promise.","conflict":"A family must decide what to keep.","coreMessage":"Small memories matter.","sharePotential":"Many people recognize the feeling."}',
+          },
+        }],
+      }]),
+    } as Response);
+    const provider = new MultiProviderTextGenerationProvider(config({
+      OPENROUTER_API_KEY: 'test-openrouter-key',
+    }), database() as never);
+
+    try {
+      const idea = await provider.generateIdea('Create a social comic', {
+        generationRunId: 'run-id',
+        stage: 'idea_generation',
+        textProvider: 'openrouter',
+        textModel: 'meta-llama/llama-3.3-70b-instruct:free',
+      });
+
+      expect(idea.topic).toBe('A difficult everyday choice');
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://openrouter.ai/api/v1/chat/completions',
+        expect.objectContaining({
+          method: 'POST',
+          headers: expect.objectContaining({ Authorization: 'Bearer test-openrouter-key' }),
+          body: expect.stringContaining('"model":"meta-llama/llama-3.3-70b-instruct:free"'),
+        }),
+      );
+      expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual(expect.objectContaining({ stream: true }));
+      expect(replicateConstructor).not.toHaveBeenCalled();
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it('extracts JSON from prose and markdown in OpenRouter text content parts', async () => {
+    const rawResponse = 'Here is the requested result:\n```json\n{"topic":"A difficult everyday choice","audience":"Adults","emotionalTone":"Nostalgic","hook":"A familiar object reveals an old promise.","conflict":"A family must decide what to keep.","coreMessage":"Small memories matter.","sharePotential":"Many people recognize the feeling."}\n```';
+    jest.spyOn(global, 'fetch').mockResolvedValue({
+      ...openRouterStreamResponse([
+        { choices: [{ delta: { content: 'Here is the requested result:\n```json\n{"topic":"A difficult ' } }] },
+        { choices: [{ delta: { content: 'everyday choice","audience":"Adults","emotionalTone":"Nostalgic","hook":"A familiar object reveals an old promise.","conflict":"A family must decide what to keep.","coreMessage":"Small memories matter.","sharePotential":"Many people recognize the feeling."}\n```' } }] },
+      ]),
+    } as Response);
+    const provider = new MultiProviderTextGenerationProvider(config({
+      OPENROUTER_API_KEY: 'test-openrouter-key',
+    }), database() as never);
+    const onRawResponse = jest.fn();
+
+    try {
+      const idea = await provider.generateIdea('Create a social comic', {
+        generationRunId: 'run-id',
+        stage: 'idea_generation',
+        textProvider: 'openrouter',
+        textModel: 'meta-llama/llama-3.3-70b-instruct:free',
+        onRawResponse,
+      });
+
+      expect(idea.topic).toBe('A difficult everyday choice');
+      expect(onRawResponse.mock.calls[0]?.[0]).toBe('Here is the requested result:\n```json\n{"topic":"A difficult ');
+      expect(onRawResponse).toHaveBeenLastCalledWith(rawResponse);
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('keeps streamed non-text OpenRouter deltas instead of reporting a null output shape', async () => {
+    jest.spyOn(global, 'fetch').mockResolvedValue({
+      ...openRouterStreamResponse([
+        { choices: [{ delta: { role: 'assistant' } }] },
+        { choices: [{ delta: { content: null, tool_calls: [{ index: 0, function: { name: 'finish', arguments: '{}' } }] } }] },
+      ]),
+    } as Response);
+    const provider = new MultiProviderTextGenerationProvider(config({
+      OPENROUTER_API_KEY: 'test-openrouter-key',
+    }), database() as never);
+    const onRawResponse = jest.fn();
+
+    try {
+      await expect(provider.generateIdea('Create a social comic', {
+        generationRunId: 'run-id',
+        stage: 'idea_generation',
+        textProvider: 'openrouter',
+        textModel: 'meta-llama/llama-3.3-70b-instruct:free',
+        onRawResponse,
+      })).rejects.toThrow('OpenRouter stream ended without textual message content');
+      expect(onRawResponse.mock.calls.at(-1)?.[0]).toContain('"tool_calls"');
+      expect(onRawResponse.mock.calls.at(-1)?.[0]).not.toBeNull();
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('rejects paid OpenRouter models before making a provider request', async () => {
+    const provider = new MultiProviderTextGenerationProvider(config({
+      OPENROUTER_API_KEY: 'test-openrouter-key',
+    }), database() as never);
+
+    await expect(provider.generateIdea('Create a social comic', {
+      generationRunId: 'run-id',
+      stage: 'idea_generation',
+      textProvider: 'openrouter',
+      textModel: 'meta-llama/llama-3.3-70b-instruct',
+    })).rejects.toThrow('only allows free models');
   });
 
   it('requests one Kling image at 2K in 9:16, then downsizes to 1008×1792', async () => {
@@ -55,6 +189,7 @@ describe('Replicate generation providers', () => {
     expect(metadata.height).toBe(1792);
     expect(run).toHaveBeenCalledWith('kwaivgi/kling-v4-image', expect.objectContaining({
       input: { prompt: 'A test two-panel comic slide', result_type: 'single', num_images: 1, resolution: '2k', aspect_ratio: '9:16' },
+      wait: { mode: 'block', timeout: 60 },
     }));
   });
 });

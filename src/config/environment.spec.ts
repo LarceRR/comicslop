@@ -12,6 +12,7 @@ describe('validateEnvironment', () => {
     expect(result.PORT).toBe(3000);
     expect(result.REDIS_URL).toBe('redis://localhost:6379');
     expect(result.REPLICATE_TEXT_MODEL).toBe('ibm-granite/granite-3.1-8b-instruct');
+    expect(result.OPENROUTER_TEXT_MODEL).toBe('meta-llama/llama-3.3-70b-instruct:free');
     expect(result.REPLICATE_IMAGE_MODEL).toBe('kwaivgi/kling-v4-image');
     expect(result.REPLICATE_IMAGE_RESOLUTION).toBe('2k');
   });
@@ -80,6 +81,7 @@ describe('validateEnvironment', () => {
         OWNER_PASSWORD_HASH: '',
         TOKEN_ENCRYPTION_KEY: '',
         METRICS_BEARER_TOKEN: '',
+        OPENROUTER_API_KEY: '',
         REPLICATE_API_TOKEN: '',
       }),
     ).not.toThrow();

@@ -2864,6 +2864,15 @@ export function SettingsPage() {
       ]);
     },
   });
+  const resetCounter = useMutation({
+    mutationFn: () =>
+      api<{ date: string; reset: number }>('/api/v1/schedule/reset-counter', {
+        method: 'POST',
+      }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['schedule-status'] });
+    },
+  });
   const update = (patch: Partial<ScheduleSettings>) =>
     setForm((current) => (current ? { ...current, ...patch } : current));
   if (schedule.isLoading) return <LoadingState rows={2} />;
@@ -2905,7 +2914,7 @@ export function SettingsPage() {
               className="text-input"
               value={form.timezone}
               onChange={(e) => update({ timezone: e.target.value })}
-              placeholder="Europe/Amsterdam"
+              placeholder="Europe/Moscow"
             />
           </label>
           <div className="editor-row">
@@ -3017,6 +3026,22 @@ export function SettingsPage() {
                     ? 'Not active'
                     : str(status.data.nextSlotLocalTime, 'No further slot today')}
                 </span>
+                <MutationError error={resetCounter.error} />
+                <Popconfirm
+                  title="Reset today's generation counter?"
+                  description="This clears the quota usage recorded for today."
+                  okText="Reset counter"
+                  cancelText="Cancel"
+                  onConfirm={() => resetCounter.mutate()}
+                >
+                  <Button
+                    className="secondary-button"
+                    loading={resetCounter.isPending}
+                    disabled={resetCounter.isPending}
+                  >
+                    Reset today's counter
+                  </Button>
+                </Popconfirm>
               </div>
             )
           )}

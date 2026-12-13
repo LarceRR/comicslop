@@ -201,6 +201,17 @@ function AppShell({ children }: { children: ReactNode }) {
     queryFn: () => api<Notification[]>('/api/v1/notifications?limit=30'),
     refetchInterval: 30_000,
   });
+  const searchResults = useQuery({
+    queryKey: ['global-content-search', globalSearch.trim()],
+    queryFn: () =>
+      api<{ items: Json[] }>(
+        '/api/v1/content?status=all&search=' +
+          encodeURIComponent(globalSearch.trim()) +
+          '&limit=5&offset=0',
+      ),
+    enabled: globalSearch.trim().length >= 2,
+    staleTime: 15_000,
+  });
   const markRead = useMutation({
     mutationFn: (id: string) =>
       api<Json>('/api/v1/notifications/' + id + '/read', { method: 'POST' }),
@@ -221,6 +232,7 @@ function AppShell({ children }: { children: ReactNode }) {
     if (!globalSearch.trim()) return;
     navigate('/content?search=' + encodeURIComponent(globalSearch.trim()));
   };
+  const showSearchResults = globalSearch.trim().length >= 2;
 
   return (
     <div className={sidebarCollapsed ? 'app-shell collapsed' : 'app-shell'}>
@@ -298,15 +310,51 @@ function AppShell({ children }: { children: ReactNode }) {
             <Menu size={20} />
           </Button>
           <div className="page-name">{title}</div>
-          <form className="global-search" onSubmit={search}>
-            <Search size={16} />
-            <Input
-              variant="borderless"
-              placeholder="Search content and captions"
-              value={globalSearch}
-              onChange={(e) => setGlobalSearch(e.target.value)}
-            />
-          </form>
+          <div className="global-search-wrap">
+            <form className="global-search" onSubmit={search}>
+              <Search size={16} />
+              <Input
+                variant="borderless"
+                placeholder="Search content and captions"
+                value={globalSearch}
+                onChange={(e) => setGlobalSearch(e.target.value)}
+                aria-label="Search content and captions"
+                aria-expanded={showSearchResults}
+                aria-controls="global-search-results"
+              />
+            </form>
+            {showSearchResults && (
+              <div id="global-search-results" className="global-search-results" role="listbox">
+                {searchResults.isFetching ? (
+                  <div className="global-search-empty">Searching…</div>
+                ) : searchResults.isError ? (
+                  <div className="global-search-empty">Search failed. Press Enter to open results.</div>
+                ) : searchResults.data?.items.length ? (
+                  searchResults.data.items.map((item) => {
+                    const title = typeof item.title === 'string' ? item.title : 'Untitled content';
+                    const caption = typeof item.caption === 'string' ? item.caption : '';
+                    return (
+                      <button
+                        key={String(item.id)}
+                        type="button"
+                        className="global-search-result"
+                        role="option"
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() =>
+                          navigate('/content?search=' + encodeURIComponent(globalSearch.trim()))
+                        }
+                      >
+                        <strong>{title}</strong>
+                        {caption && <span>{caption}</span>}
+                      </button>
+                    );
+                  })
+                ) : (
+                  <div className="global-search-empty">No matching content or captions.</div>
+                )}
+              </div>
+            )}
+          </div>
           <div
             className={health.data?.status === 'ok' ? 'system-status' : 'system-status degraded'}
           >

@@ -126,27 +126,51 @@ async function finishPromptExecution(
 }
 
 function extractJson(content: string): unknown {
-  let cleaned = content.trim();
-  const marker = String.fromCharCode(96).repeat(3);
-  if (cleaned.startsWith(marker)) {
-    const lineBreak = cleaned.indexOf('\n');
-    cleaned = lineBreak >= 0 ? cleaned.slice(lineBreak + 1) : cleaned.slice(marker.length);
+  for (let start = content.indexOf('{'); start >= 0; start = content.indexOf('{', start + 1)) {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let index = start; index < content.length; index += 1) {
+      const character = content[index];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (character === '\\') escaped = true;
+        else if (character === '"') inString = false;
+        continue;
+      }
+      if (character === '"') inString = true;
+      else if (character === '{') depth += 1;
+      else if (character === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          try {
+            return JSON.parse(content.slice(start, index + 1)) as unknown;
+          } catch {
+            break;
+          }
+        }
+      }
+    }
   }
-  if (cleaned.endsWith(marker)) cleaned = cleaned.slice(0, -marker.length);
-  const start = cleaned.indexOf('{');
-  const end = cleaned.lastIndexOf('}');
-  if (start < 0 || end <= start) throw new Error('Text provider did not return a JSON object');
-  return JSON.parse(cleaned.slice(start, end + 1)) as unknown;
+  throw new Error('Text provider did not return a valid JSON object');
 }
 
 function outputText(output: unknown): string {
   if (typeof output === 'string') return output;
-  if (Array.isArray(output) && output.every((part) => typeof part === 'string')) return output.join('');
-  throw new Error('Replicate text model returned an unexpected output shape');
+  if (Array.isArray(output) && output.every((part) =>
+    typeof part === 'string' || (isRecord(part) && typeof part.text === 'string'),
+  )) {
+    return output.map((part) => {
+      if (typeof part === 'string') return part;
+      if (isRecord(part) && typeof part.text === 'string') return part.text;
+      throw new Error('Text model returned an unexpected output shape');
+    }).join('');
+  }
+  throw new Error('Text model returned an unexpected output shape');
 }
 
 @Injectable()
-export class ReplicateTextGenerationProvider implements TextGenerationProvider {
+export class MultiProviderTextGenerationProvider implements TextGenerationProvider {
   private client?: Replicate;
   constructor(
     @Inject(ConfigService) private readonly config: ConfigService,
@@ -155,12 +179,16 @@ export class ReplicateTextGenerationProvider implements TextGenerationProvider {
 
   async generateIdea(brief: string, context?: GenerationPromptContext): Promise<ComicIdea> {
     const content = await this.complete('Idea generation', IDEA_INSTRUCTIONS, 'Creative brief:\n' + brief, 1800, { brief }, context);
-    return comicIdeaSchema.parse(extractJson(content));
+    const extracted = extractJson(content);
+    await context?.onExtractedResponse?.(extracted);
+    return comicIdeaSchema.parse(extracted);
   }
 
   async developStory(idea: ComicIdea, context?: GenerationPromptContext): Promise<ComicDraft> {
     const content = await this.complete('Story development', STORY_INSTRUCTIONS, 'Approved concept:\n' + JSON.stringify(idea), 7000, { idea }, context);
-    return comicDraftSchema.parse(extractJson(content));
+    const extracted = extractJson(content);
+    await context?.onExtractedResponse?.(extracted);
+    return comicDraftSchema.parse(extracted);
   }
 
   async reviewAndImproveStory(
@@ -176,7 +204,9 @@ export class ReplicateTextGenerationProvider implements TextGenerationProvider {
       { story, diagnostics },
       context,
     );
-    return editorialReviewSchema.parse(extractJson(content));
+    const extracted = extractJson(content);
+    await context?.onExtractedResponse?.(extracted);
+    return editorialReviewSchema.parse(extracted);
   }
 
   async createImagePrompts(story: ComicDraft, context?: GenerationPromptContext) {
@@ -188,7 +218,9 @@ export class ReplicateTextGenerationProvider implements TextGenerationProvider {
       { story },
       context,
     );
-    const value = imagePromptsSchema.parse(extractJson(content));
+    const extracted = extractJson(content);
+    await context?.onExtractedResponse?.(extracted);
+    const value = imagePromptsSchema.parse(extracted);
     if (value.slides.length !== story.slides.length || value.slides.some((slide, index) => slide.order !== index + 1)) {
       throw new Error('Prompt engineer must return one ordered image prompt per comic slide');
     }
@@ -203,27 +235,195 @@ export class ReplicateTextGenerationProvider implements TextGenerationProvider {
     variables: Record<string, unknown>,
     context?: GenerationPromptContext,
   ): Promise<string> {
-    const defaultModel = this.config.get<string>('REPLICATE_TEXT_MODEL', 'ibm-granite/granite-3.1-8b-instruct');
+    const provider = context?.textProvider ?? 'replicate';
     const template = await activePrompt(this.database, category);
     const systemPrompt = template ? renderTemplate(template.prompt_text, variables) : fallbackInstructions;
-    const model = (template?.model?.trim() || defaultModel) as Parameters<Replicate['run']>[0];
+    const templateModel = template?.model?.trim();
+    const configuredModel = provider === 'openrouter'
+      ? this.config.get<string>('OPENROUTER_TEXT_MODEL', 'meta-llama/llama-3.3-70b-instruct:free')
+      : this.config.get<string>('REPLICATE_TEXT_MODEL', 'ibm-granite/granite-3.1-8b-instruct');
+    const usableTemplateModel = provider === 'replicate' || templateModel?.endsWith(':free')
+      ? templateModel
+      : undefined;
+    const model = context?.textModel?.trim() || usableTemplateModel || configuredModel;
+    if (provider === 'openrouter' && !model.endsWith(':free')) {
+      throw new Error('OpenRouter text generation only allows free models ending in :free');
+    }
     const parameters = { temperature: 0.55, max_tokens: maxTokens, min_tokens: 0, top_p: 0.9, top_k: 50 };
     const actualPrompt = 'SYSTEM:\n' + systemPrompt + '\n\nUSER:\n' + prompt;
+    const messages = [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: prompt },
+    ];
+    const modelRequest = provider === 'openrouter'
+      ? {
+          model,
+          messages,
+          temperature: parameters.temperature,
+          max_tokens: parameters.max_tokens,
+          top_p: parameters.top_p,
+          stream: true,
+        }
+      : { model, input: { prompt: actualPrompt, ...parameters }, wait: { mode: 'block', timeout: 60 } };
+    await context?.onRequest?.(modelRequest);
     const executionId = template
       ? await startPromptExecution(this.database, template, model, actualPrompt, variables, parameters, context)
       : undefined;
     const startedAt = Date.now();
     try {
-      const output: unknown = await this.getClient().run(model, {
-        input: { prompt: actualPrompt, ...parameters },
-        wait: { mode: 'block', interval: 1_000, timeout: 240_000 },
-      });
+      let output: unknown;
+      if (provider === 'openrouter') {
+        output = await this.runOpenRouter(model, systemPrompt, prompt, parameters, context?.onRawResponse);
+      } else {
+        let progressUpdates: Promise<void> = Promise.resolve();
+        let progressFailed = false;
+        let progressError: unknown;
+        output = await this.getClient().run(model as Parameters<Replicate['run']>[0], {
+            input: { prompt: actualPrompt, ...parameters },
+            wait: { mode: 'block', timeout: 60 },
+          }, (prediction) => {
+            if (prediction.output === undefined || prediction.output === null) return;
+            progressUpdates = progressUpdates.then(async () => {
+              if (progressFailed) return;
+              try {
+                await context?.onRawResponse?.(prediction.output);
+              } catch (error) {
+                progressFailed = true;
+                progressError = error;
+              }
+            });
+          });
+        await progressUpdates;
+        if (progressFailed) throw progressError;
+      }
+      if (provider !== 'openrouter') await context?.onRawResponse?.(output);
+      const content = provider === 'openrouter' ? output as string : outputText(output);
       await finishPromptExecution(this.database, executionId, startedAt, 'completed');
-      return outputText(output);
+      return content;
     } catch (error) {
       await finishPromptExecution(this.database, executionId, startedAt, 'failed');
       throw error;
     }
+  }
+
+  private async runOpenRouter(
+    model: string,
+    systemPrompt: string,
+    prompt: string,
+    parameters: { temperature: number; max_tokens: number; min_tokens: number; top_p: number; top_k: number },
+    onRawResponse?: GenerationPromptContext['onRawResponse'],
+  ): Promise<string> {
+    const token = this.config.get<string>('OPENROUTER_API_KEY');
+    if (!token) {
+      throw new ServiceUnavailableException('OPENROUTER_API_KEY is required to generate comic text.');
+    }
+
+    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Accept: 'text/event-stream',
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: prompt },
+        ],
+        temperature: parameters.temperature,
+        max_tokens: parameters.max_tokens,
+        top_p: parameters.top_p,
+        stream: true,
+      }),
+      signal: AbortSignal.timeout(240_000),
+    });
+    if (!response.ok) {
+      const body = await response.text();
+      await onRawResponse?.(body);
+      throw new Error(`OpenRouter request failed (HTTP ${response.status}): ${body.slice(0, 1000)}`);
+    }
+
+    if (!response.body) throw new Error('OpenRouter returned no streaming response body');
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let pending = '';
+    let content = '';
+    let fallbackStream = '';
+    let lastEmittedAt = 0;
+    let streamEnded = false;
+    const emitRaw = async (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastEmittedAt < 750) return;
+      lastEmittedAt = now;
+      await onRawResponse?.(content || fallbackStream);
+    };
+    const consumeLine = async (line: string) => {
+      if (!line.startsWith('data:')) return;
+      const data = line.slice(5).trimStart();
+      if (!data) return;
+      if (data === '[DONE]') {
+        streamEnded = true;
+        return;
+      }
+
+      let event: unknown;
+      try {
+        event = JSON.parse(data) as unknown;
+      } catch {
+        fallbackStream += data + '\n';
+        await emitRaw();
+        return;
+      }
+      if (!isRecord(event)) {
+        fallbackStream += JSON.stringify(event) + '\n';
+        await emitRaw();
+        return;
+      }
+      if (isRecord(event.error)) {
+        fallbackStream += JSON.stringify(event.error) + '\n';
+        await emitRaw(true);
+        throw new Error(`OpenRouter stream error: ${JSON.stringify(event.error).slice(0, 1000)}`);
+      }
+
+      const choice = Array.isArray(event.choices) ? event.choices[0] : undefined;
+      const delta = isRecord(choice) ? choice.delta : undefined;
+      if (isRecord(delta)) {
+        const part = delta.content;
+        if (typeof part === 'string') content += part;
+        else if (Array.isArray(part)) {
+          for (const item of part) {
+            if (typeof item === 'string') content += item;
+            else if (isRecord(item) && typeof item.text === 'string') content += item.text;
+            else fallbackStream += JSON.stringify(item);
+          }
+        } else if (part !== undefined && part !== null) {
+          fallbackStream += JSON.stringify(part);
+        } else {
+          fallbackStream += JSON.stringify(delta) + '\n';
+        }
+      } else {
+        fallbackStream += JSON.stringify(event) + '\n';
+      }
+      await emitRaw();
+    };
+
+    while (!streamEnded) {
+      const { done, value } = await reader.read();
+      pending += decoder.decode(value, { stream: !done });
+      let lineBreak = pending.indexOf('\n');
+      while (lineBreak >= 0 && !streamEnded) {
+        await consumeLine(pending.slice(0, lineBreak).replace(/\r$/, ''));
+        pending = pending.slice(lineBreak + 1);
+        lineBreak = pending.indexOf('\n');
+      }
+      if (done) break;
+    }
+    if (streamEnded) await reader.cancel();
+    else if (pending.trim()) await consumeLine(pending.replace(/\r$/, ''));
+    await emitRaw(true);
+    if (!content) throw new Error('OpenRouter stream ended without textual message content');
+    return content;
   }
 
   private getClient(): Replicate {
@@ -233,6 +433,10 @@ export class ReplicateTextGenerationProvider implements TextGenerationProvider {
     this.client = new Replicate({ auth: token });
     return this.client;
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 @Injectable()
@@ -256,7 +460,7 @@ export class ReplicateImageGenerationProvider implements ImageGenerationProvider
     try {
       const output: unknown = await this.getClient().run(model, {
         input: { prompt: finalPrompt, ...parameters },
-        wait: { mode: 'block', interval: 1_000, timeout: 300_000 },
+        wait: { mode: 'block', timeout: 60 },
       });
       const first = Array.isArray(output) ? output[0] : output;
       if (typeof first !== 'object' || first === null || !('blob' in first) || typeof first.blob !== 'function') {

@@ -64,6 +64,8 @@ const environmentSchema = z
     DAILY_GENERATION_QUOTA: z.coerce.number().int().min(1).max(24).default(4),
     REPLICATE_API_TOKEN: optionalSecret,
     REPLICATE_TEXT_MODEL: z.string().default('ibm-granite/granite-3.1-8b-instruct'),
+    OPENROUTER_API_KEY: optionalSecret,
+    OPENROUTER_TEXT_MODEL: z.string().default('meta-llama/llama-3.3-70b-instruct:free'),
     REPLICATE_IMAGE_MODEL: z.string().default('kwaivgi/kling-v4-image'),
     REPLICATE_IMAGE_RESOLUTION: z.literal('2k').default('2k'),
     REPLICATE_IMAGE_ASPECT_RATIO: z

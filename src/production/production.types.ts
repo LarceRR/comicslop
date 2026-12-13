@@ -22,7 +22,14 @@ export interface GeneratedImage {
 export interface GenerationPromptContext {
   generationRunId: string;
   stage: string;
+  textProvider?: TextProviderId;
+  textModel?: string | null;
+  onRequest?: (request: unknown) => void | Promise<void>;
+  onRawResponse?: (response: unknown) => void | Promise<void>;
+  onExtractedResponse?: (response: unknown) => void | Promise<void>;
 }
+
+export type TextProviderId = 'replicate' | 'openrouter';
 
 export interface TextGenerationProvider {
   generateIdea(brief: string, context?: GenerationPromptContext): Promise<ComicIdea>;

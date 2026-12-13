@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Patch, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Patch, Post, UseGuards } from '@nestjs/common';
 import { OwnerSessionGuard } from '../owner/owner-session.guard';
 import { GenerationSchedulerService } from './generation-scheduler.service';
 import type { GenerationScheduleSettings } from './generation-scheduler.service';
@@ -24,5 +24,10 @@ export class GenerationScheduleController {
   @Get('status')
   getStatus() {
     return this.scheduler.getStatus();
+  }
+
+  @Post('reset-counter')
+  resetCounter() {
+    return this.scheduler.resetDailyCounter();
   }
 }

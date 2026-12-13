@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Badge, Button, Card, Col, Descriptions, Divider, Empty, Image, Input, Popconfirm, Rate, Row, Space, Spin, Steps, Switch, Table, Tag, Timeline, Typography, message } from 'antd';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, Badge, Button, Card, Col, Descriptions, Divider, Empty, Image, Input, Popconfirm, Rate, Row, Select, Space, Spin, Steps, Switch, Table, Tag, Timeline, Typography, message } from 'antd';
 import { api } from './api';
 
 type Data = Record<string, unknown>;
@@ -8,6 +8,9 @@ type StageId = 'idea_generation' | 'story_development' | 'editorial_review' | 'i
 type Run = Data & { id: string; status: string; currentStage: string; brief: string; createdAt: string };
 type Settings = { enabledStages: Record<StageId, boolean> };
 type Content = Data & { id: string; title: string; rating?: number | null; rating_feedback?: string | null; slides?: Data[] };
+type TextProvider = 'replicate' | 'openrouter';
+type TextModel = { id: string; name: string };
+type TextModelPage = { models: TextModel[]; nextPage: string | null };
 
 const definitions: Array<{ id: StageId; label: string; role: string; description: string }> = [
   { id: 'idea_generation', label: '1. Идея', role: 'Idea Generator', description: 'Придумывает оригинальную жизненную социальную тему.' },
@@ -26,15 +29,65 @@ function JsonView({ value }: { value: unknown }) {
   return <pre style={{ margin: 0, padding: 14, maxHeight: 420, overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', borderRadius: 6, background: '#0d0f12', color: '#d8dce2', fontSize: 12, lineHeight: 1.55 }}>{JSON.stringify(value, null, 2)}</pre>;
 }
 
+function StageOutputView({ input, value, status }: { input: unknown; value: unknown; status: string }) {
+  const { rawModelResponse, serverExtracted, validationErrors, ...resultSummary } = object(value);
+  const modelRequest = object(input).modelRequest ?? input;
+  const extracted = serverExtracted ?? (Object.keys(resultSummary).length ? resultSummary : undefined);
+  return <Row gutter={[8, 8]} style={{ marginTop: 8 }}>
+    <Col xs={24} lg={8}>
+      <Card size="small" title="Запрос модели" styles={{ body: { padding: 8 } }}>
+        <JsonView value={modelRequest}/>
+      </Card>
+    </Col>
+    <Col xs={24} lg={8}>
+      <Card size="small" title="RAW-ответ модели · stream" styles={{ body: { padding: 8 } }}>
+        {rawModelResponse === undefined
+          ? <Typography.Text type="secondary">{status === 'started' ? 'Ожидание потока ответа…' : 'Провайдер не передал текст ответа'}</Typography.Text>
+          : typeof rawModelResponse === 'string'
+            ? <pre style={{ margin: 0, maxHeight: 420, overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', color: '#d8dce2', fontSize: 12, lineHeight: 1.55 }}>{rawModelResponse}</pre>
+            : <JsonView value={rawModelResponse}/>}
+      </Card>
+    </Col>
+    <Col xs={24} lg={8}>
+      <Card size="small" title="Извлечено сервером" styles={{ body: { padding: 8 } }}>
+        {extracted === undefined
+          ? <Typography.Text type="secondary">JSON ещё не извлечён</Typography.Text>
+          : <JsonView value={extracted}/>}
+        {Array.isArray(validationErrors) && validationErrors.length > 0 && <>
+          <Typography.Text type="danger">Ошибки валидации</Typography.Text>
+          <JsonView value={validationErrors}/>
+        </>}
+      </Card>
+    </Col>
+  </Row>;
+}
+
 export function ProductionPage() {
   const client = useQueryClient();
   const [selectedId, setSelectedId] = useState('');
   const [brief, setBrief] = useState('Придумай случайную оригинальную социальную историю с сильным эмоциональным эффектом. Самостоятельно выбери жизненную тему, конфликт и тон.');
+  const [textProvider, setTextProvider] = useState<TextProvider>('openrouter');
+  const [textModel, setTextModel] = useState('');
   const [rating, setRating] = useState(0);
   const [feedback, setFeedback] = useState('');
   const [messageApi, contextHolder] = message.useMessage();
 
   const runs = useQuery({ queryKey: ['runs'], queryFn: () => api<Run[]>('/api/v1/production/runs?limit=50'), refetchInterval: 3000 });
+  const replicateModels = useInfiniteQuery({
+    queryKey: ['text-models', 'replicate'],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => {
+      const next = pageParam ? '&next=' + encodeURIComponent(pageParam) : '';
+      return api<TextModelPage>('/api/v1/production/text-models?provider=replicate' + next);
+    },
+    getNextPageParam: (lastPage) => lastPage.nextPage,
+    staleTime: 300_000,
+  });
+  const openRouterModels = useQuery({
+    queryKey: ['text-models', 'openrouter'],
+    queryFn: () => api<TextModelPage>('/api/v1/production/text-models?provider=openrouter'),
+    staleTime: 300_000,
+  });
   const settings = useQuery({ queryKey: ['pipeline-settings'], queryFn: () => api<Settings>('/api/v1/production/pipeline-settings'), refetchInterval: 15000 });
   const schedule = useQuery({ queryKey: ['schedule-status'], queryFn: () => api<Data>('/api/v1/schedule/status'), refetchInterval: 15000 });
   useEffect(() => { if (!selectedId && runs.data?.[0]?.id) setSelectedId(runs.data[0].id); }, [runs.data, selectedId]);
@@ -43,6 +96,14 @@ export function ProductionPage() {
   const run = detail.data;
   const contentId = typeof run?.contentItemId === 'string' ? run.contentItemId : '';
   const content = useQuery({ queryKey: ['production-content', contentId], queryFn: () => api<Content>('/api/v1/content/' + contentId), enabled: !!contentId });
+  const replicateModelList = replicateModels.data?.pages.flatMap((page) => page.models) ?? [];
+  const openRouterModelList = openRouterModels.data?.models ?? [];
+  useEffect(() => {
+    const models = textProvider === 'openrouter' ? openRouterModelList : replicateModelList;
+    if (models?.length && !models.some((model) => model.id === textModel)) {
+      setTextModel(models[0].id);
+    }
+  }, [textProvider, textModel, openRouterModelList, replicateModelList]);
   useEffect(() => {
     if (content.data) {
       setRating(Number(content.data.rating ?? 0));
@@ -58,7 +119,7 @@ export function ProductionPage() {
     ]);
   };
   const create = useMutation({
-    mutationFn: () => api<Data>('/api/v1/production/runs', { method: 'POST', headers: { 'Idempotency-Key': 'crm-' + crypto.randomUUID() }, body: JSON.stringify({ brief }) }),
+    mutationFn: () => api<Data>('/api/v1/production/runs', { method: 'POST', headers: { 'Idempotency-Key': 'crm-' + crypto.randomUUID() }, body: JSON.stringify({ brief, textProvider, textModel }) }),
     onSuccess: async (result) => {
       const row = object(result.run);
       if (typeof row.id === 'string') setSelectedId(row.id);
@@ -105,6 +166,22 @@ export function ProductionPage() {
   const stageName = String(run?.currentStage ?? '');
   const step = currentIndex >= 0 ? currentIndex : stageName.startsWith('editorial_review') || stageName === 'image_prompt_engineering' || awaiting ? 2 : stageName.startsWith('image_generation') || stageName === 'visual_qa' || ready ? 3 : 0;
   const scoreLabels: Record<string, string> = { hook: 'Hook', storyDevelopment: 'Развитие', plotTurn: 'Поворот', logic: 'Логика', transitions: 'Переходы', characterConsistency: 'Персонажи', ending: 'Финал', visualClarity: 'Визуальная ясность' };
+  const modelOptions = [
+    {
+      label: 'Replicate',
+      options: replicateModelList.map((model) => ({
+        value: 'replicate|' + model.id,
+        label: model.name,
+      })),
+    },
+    {
+      label: 'OpenRouter · бесплатные',
+      options: openRouterModelList.map((model) => ({
+        value: 'openrouter|' + model.id,
+        label: model.name,
+      })),
+    },
+  ];
 
   const updateStage = (stage: StageId, checked: boolean) => changeSettings.mutate({ ...enabled, [stage]: checked });
   const columns = [
@@ -137,10 +214,38 @@ export function ProductionPage() {
         <Col xs={24} xl={14}>
           <Card title="Новый запуск" size="small">
             <Input.TextArea value={brief} onChange={(event) => setBrief(event.target.value)} autoSize={{ minRows: 2, maxRows: 4 }}/>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginTop: 12, flexWrap: 'wrap' }}>
+            <div className="generation-create-controls">
               <Typography.Text type="secondary">Генерация изображений начнётся только после твоего подтверждения.</Typography.Text>
-              <Button type="primary" onClick={() => create.mutate()} disabled={brief.trim().length < 10} loading={create.isPending}>Создать запуск</Button>
+              <div className="generation-create-actions">
+                <Select
+                  aria-label="Провайдер и модель текста"
+                  showSearch
+                  optionFilterProp="label"
+                  options={modelOptions}
+                  loading={replicateModels.isLoading || openRouterModels.isLoading}
+                  value={textModel ? textProvider + '|' + textModel : undefined}
+                  placeholder="Провайдер и модель"
+                  onChange={(value: string) => {
+                    const separator = value.indexOf('|');
+                    const provider = value.slice(0, separator);
+                    setTextProvider(provider === 'replicate' ? 'replicate' : 'openrouter');
+                    setTextModel(value.slice(separator + 1));
+                  }}
+                  onPopupScroll={(event) => {
+                    const target = event.currentTarget;
+                    if (
+                      target.scrollTop + target.clientHeight >= target.scrollHeight - 24 &&
+                      replicateModels.hasNextPage &&
+                      !replicateModels.isFetchingNextPage
+                    ) {
+                      void replicateModels.fetchNextPage();
+                    }
+                  }}
+                />
+                <Button type="primary" onClick={() => create.mutate()} disabled={brief.trim().length < 10 || !textModel} loading={create.isPending}>Создать запуск</Button>
+              </div>
             </div>
+            {(replicateModels.isError || openRouterModels.isError) && <Alert type="warning" showIcon message="Не удалось загрузить список моделей" description={[replicateModels.error, openRouterModels.error].filter(Boolean).map(String).join(' · ')} style={{ marginTop: 10 }}/>}
             {create.error && <Alert type="error" message={String(create.error)} style={{ marginTop: 10 }}/>}
           </Card>
         </Col>
@@ -163,8 +268,8 @@ export function ProductionPage() {
 
       <Row gutter={[16, 16]} align="top">
         <Col xs={24} xl={9}>
-          <Card title="Очередь запусков" styles={{ body: { padding: 0 } }}>
-            {runs.isLoading ? <div style={{ padding: 24, textAlign: 'center' }}><Spin/></div> : runs.isError ? <Alert type="error" message={String(runs.error)}/> : rows.length ? <Table rowKey="id" size="small" pagination={{ pageSize: 8 }} dataSource={rows} columns={columns} onRow={(row) => ({ onClick: () => setSelectedId(row.id), style: { cursor: 'pointer' } })}/> : <Empty description="Запусков пока нет"/>}
+          <Card className="production-queue-card" title="Очередь запусков" styles={{ body: { padding: 0, minWidth: 0 } }}>
+            {runs.isLoading ? <div style={{ padding: 24, textAlign: 'center' }}><Spin/></div> : runs.isError ? <Alert type="error" message={String(runs.error)}/> : rows.length ? <Table className="production-queue-table" rowKey="id" size="small" pagination={{ pageSize: 8, position: ['bottomCenter'] }} scroll={{ x: 'max-content' }} dataSource={rows} columns={columns} onRow={(row) => ({ onClick: () => setSelectedId(row.id), style: { cursor: 'pointer' } })}/> : <Empty description="Запусков пока нет"/>}
           </Card>
         </Col>
         <Col xs={24} xl={15}>
@@ -220,12 +325,9 @@ export function ProductionPage() {
               <Timeline items={stages.map((stage) => ({ color: stage.status === 'completed' ? 'green' : stage.status === 'failed' ? 'red' : 'blue', children: <div><Space wrap><Typography.Text strong>{text(stage.stage)}</Typography.Text><Tag color={color(String(stage.status))}>{text(stage.status)}</Tag><Typography.Text type="secondary">Попытка {String(stage.attempt ?? 1)} · {text(stage.provider, 'internal')}</Typography.Text></Space><Typography.Paragraph type="secondary" style={{ margin: '4px 0' }}>{date(stage.started_at)} {stage.finished_at ? '— ' + date(stage.finished_at) : '— выполняется'}</Typography.Paragraph>
                   {typeof stage.model === 'string' && <Typography.Text type="secondary">Модель: {stage.model}</Typography.Text>}
                   {typeof stage.error_message === 'string' && <Typography.Text type="danger">{stage.error_message}</Typography.Text>}
-                  {(typeof stage.input_metadata === 'object' || typeof stage.output_metadata === 'object') && <details style={{ marginTop: 6 }}>
+                  {(typeof stage.input_metadata === 'object' || typeof stage.output_metadata === 'object') && <details open style={{ marginTop: 6 }}>
                     <summary style={{ cursor: 'pointer', color: '#b8bec8' }}>Входные данные и результат этапа</summary>
-                    <Typography.Text strong>Передано модели / этапу</Typography.Text>
-                    <JsonView value={stage.input_metadata ?? {}}/>
-                    <Typography.Text strong>Краткий результат</Typography.Text>
-                    <JsonView value={stage.output_metadata ?? {}}/>
+                    <StageOutputView input={stage.input_metadata ?? {}} value={stage.output_metadata ?? {}} status={String(stage.status ?? '')}/>
                   </details>}</div> }))}/>
             </Card>}
 

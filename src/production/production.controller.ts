@@ -1,5 +1,6 @@
 import {
   Body,
+  BadRequestException,
   Controller,
   Get,
   Headers,
@@ -13,11 +14,15 @@ import {
 } from '@nestjs/common';
 import { OwnerSessionGuard } from '../owner/owner-session.guard';
 import { ProductionService } from './production.service';
+import { TextModelsService } from './text-models.service';
 
 @Controller('production')
 @UseGuards(OwnerSessionGuard)
 export class ProductionController {
-  constructor(@Inject(ProductionService) private readonly production: ProductionService) {}
+  constructor(
+    @Inject(ProductionService) private readonly production: ProductionService,
+    @Inject(TextModelsService) private readonly textModels: TextModelsService,
+  ) {}
 
   @Get('pipeline-settings')
   pipelineSettings() {
@@ -29,14 +34,27 @@ export class ProductionController {
     return this.production.updatePipelineSettings(body);
   }
 
+  @Get('text-models')
+  textModelCatalog(
+    @Query('provider') provider: string | undefined,
+    @Query('next') next: string | undefined,
+  ) {
+    if (provider !== 'replicate' && provider !== 'openrouter') {
+      throw new BadRequestException('provider must be replicate or openrouter');
+    }
+    return this.textModels.list(provider, next);
+  }
+
   @Post('runs')
   create(
-    @Body() body: { brief?: unknown },
+    @Body() body: { brief?: unknown; textProvider?: unknown; textModel?: unknown },
     @Headers('idempotency-key') idempotencyKey: string | undefined,
   ) {
     return this.production.createRun(
       typeof body.brief === 'string' ? body.brief : '',
       idempotencyKey ?? '',
+      false,
+      { textProvider: body.textProvider, textModel: body.textModel },
     );
   }
 

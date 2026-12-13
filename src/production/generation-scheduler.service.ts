@@ -253,6 +253,28 @@ export class GenerationSchedulerService implements OnModuleInit, OnModuleDestroy
     };
   }
 
+  async resetDailyCounter(): Promise<{ date: string; reset: number }> {
+    const settings = await this.getSettings();
+    const clock = getZonedClock(new Date(), settings.timezone);
+    const lockKey = 'comicslop-quota:' + settings.timezone + ':' + clock.date;
+    const client = await this.database.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [lockKey]);
+      const result = await client.query<{ id: string }>(
+        'UPDATE generation_runs SET quota_consumed = false WHERE quota_date = $1 AND quota_consumed = true RETURNING id',
+        [clock.date],
+      );
+      await client.query('COMMIT');
+      return { date: clock.date, reset: result.rowCount ?? result.rows.length };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async tick(): Promise<void> {
     if (this.running || !this.config.get<boolean>('GENERATION_SCHEDULER_ENABLED', true)) return;
     this.running = true;

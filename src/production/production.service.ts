@@ -29,6 +29,7 @@ import type {
   PipelineStageSettings,
   ReviewDiagnostic,
   TextGenerationProvider,
+  TextProviderId,
 } from './production.types';
 import { StoryQualityService } from './story-quality.service';
 
@@ -46,6 +47,8 @@ interface GenerationRunRow {
   status: string;
   current_stage: string;
   brief: string;
+  text_provider: TextProviderId;
+  text_model: string | null;
   idea: ComicIdea | null;
   story_draft: ComicDraft | null;
   editorial_review: EditorialReview | null;
@@ -69,7 +72,14 @@ interface OutboxPayload {
   runId: string;
 }
 
+interface GenerationStageCallbacks {
+  onRequest: (request: unknown) => Promise<void>;
+  onRawResponse: (response: unknown) => Promise<void>;
+  onExtractedResponse: (response: unknown) => Promise<void>;
+}
+
 const RUN_COLUMNS = `id, request_key, quota_date, quota_consumed, status, current_stage, brief,
+  text_provider, text_model,
   idea, story_draft, editorial_review, image_prompts, story, diagnostics, images_approved,
   pause_requested, pause_reason, content_item_id, error_message, retry_count, next_retry_at,
   created_at, started_at, completed_at, updated_at`;
@@ -77,6 +87,10 @@ const RUN_COLUMNS = `id, request_key, quota_date, quota_consumed, status, curren
 function toIso(value: Date | string | null): string | null {
   if (value === null) return null;
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function localDateKey(date: Date, timezone: string): string {
@@ -128,12 +142,35 @@ export class ProductionService {
     @Inject(ConfigService) private readonly config: ConfigService,
   ) {}
 
-  async createRun(brief: string, idempotencyKey: string, scheduled = false) {
+  async createRun(
+    brief: string,
+    idempotencyKey: string,
+    scheduled = false,
+    selection: { textProvider?: unknown; textModel?: unknown } = {},
+  ) {
     if (typeof brief !== 'string' || brief.trim().length < 10 || brief.trim().length > 5000) {
       throw new BadRequestException('Comic brief must contain between 10 and 5000 characters');
     }
     if (!idempotencyKey || idempotencyKey.length > 200 || !/^[a-zA-Z0-9._:-]+$/.test(idempotencyKey)) {
       throw new BadRequestException('A valid Idempotency-Key header is required');
+    }
+    const textProvider = selection.textProvider ?? 'openrouter';
+    if (textProvider !== 'replicate' && textProvider !== 'openrouter') {
+      throw new BadRequestException('Text provider must be replicate or openrouter');
+    }
+    const textModel = selection.textModel === undefined || selection.textModel === null
+      ? null
+      : typeof selection.textModel === 'string'
+        ? selection.textModel.trim()
+        : '';
+    if (selection.textModel !== undefined && selection.textModel !== null && !textModel) {
+      throw new BadRequestException('Text model must be a non-empty model ID');
+    }
+    if (textModel && textModel.length > 255) {
+      throw new BadRequestException('Text model ID must not exceed 255 characters');
+    }
+    if (textProvider === 'openrouter' && textModel && !textModel.endsWith(':free')) {
+      throw new BadRequestException('Only free OpenRouter models can be selected');
     }
 
     const client = await this.database.connect();
@@ -153,8 +190,13 @@ export class ProductionService {
         [idempotencyKey],
       );
       if (existing.rows[0]) {
-        if (existing.rows[0].brief !== brief.trim()) {
-          throw new ConflictException('Idempotency-Key was already used with a different comic brief');
+        if (
+          existing.rows[0].brief !== brief.trim() ||
+          (!scheduled &&
+            (existing.rows[0].text_provider !== textProvider ||
+              existing.rows[0].text_model !== textModel))
+        ) {
+          throw new ConflictException('Idempotency-Key was already used with a different brief or generation settings');
         }
         await client.query('COMMIT');
         return { skipped: false, reused: true, run: this.serializeRun(existing.rows[0]) };
@@ -175,9 +217,16 @@ export class ProductionService {
       }
 
       const inserted = await client.query<GenerationRunRow>(
-        `INSERT INTO generation_runs (request_key, quota_date, quota_consumed, status, current_stage, brief, input)
-         VALUES ($1, $2, true, 'queued', 'queued', $3, $4::jsonb) RETURNING ${RUN_COLUMNS}`,
-        [idempotencyKey, quotaDate, brief.trim(), JSON.stringify({ source: scheduled ? 'schedule' : 'manual' })],
+        `INSERT INTO generation_runs (request_key, quota_date, quota_consumed, status, current_stage, brief, input, text_provider, text_model)
+         VALUES ($1, $2, true, 'queued', 'queued', $3, $4::jsonb, $5, $6) RETURNING ${RUN_COLUMNS}`,
+        [
+          idempotencyKey,
+          quotaDate,
+          brief.trim(),
+          JSON.stringify({ source: scheduled ? 'schedule' : 'manual' }),
+          textProvider,
+          textModel,
+        ],
       );
       const run = inserted.rows[0];
       if (!run) throw new Error('Unable to create generation run');
@@ -186,7 +235,12 @@ export class ProductionService {
         "INSERT INTO job_outbox (event_type, aggregate_id, payload) VALUES ('generation.run', $1, $2::jsonb)",
         [run.id, JSON.stringify({ runId: run.id } satisfies OutboxPayload)],
       );
-      await this.audit(client, 'generation.created', run.id, { status: 'queued', source: scheduled ? 'schedule' : 'manual' });
+      await this.audit(client, 'generation.created', run.id, {
+        status: 'queued',
+        source: scheduled ? 'schedule' : 'manual',
+        textProvider,
+        textModel,
+      });
       await client.query('COMMIT');
       return {
         skipped: false,
@@ -252,7 +306,7 @@ export class ProductionService {
       );
       for (const row of selected.rows) {
         await client.query(
-          "UPDATE generation_runs SET status = 'queued', next_retry_at = NULL, updated_at = now() WHERE id = $1 AND status = 'failed'",
+          "UPDATE generation_runs SET status = 'queued', quota_consumed = true, next_retry_at = NULL, updated_at = now() WHERE id = $1 AND status = 'failed'",
           [row.id],
         );
         await client.query(
@@ -406,7 +460,7 @@ export class ProductionService {
         throw new ConflictException('Only failed or editorially rejected runs can be retried');
       }
       await client.query(
-        "UPDATE generation_runs SET status = 'queued', retry_count = 0, next_retry_at = NULL, error_message = NULL, pause_requested = false, pause_reason = NULL, updated_at = now() WHERE id = $1",
+        "UPDATE generation_runs SET status = 'queued', quota_consumed = true, retry_count = 0, next_retry_at = NULL, error_message = NULL, pause_requested = false, pause_reason = NULL, updated_at = now() WHERE id = $1",
         [runId],
       );
       await client.query(
@@ -462,9 +516,16 @@ export class ProductionService {
         idea = await this.runStage(
           runId,
           'idea_generation',
-          'replicate',
+          run.text_provider,
           { brief: run.brief },
-          () => this.textProvider.generateIdea(run.brief, { generationRunId: runId, stage: 'idea_generation' }),
+          (callbacks) => this.textProvider.generateIdea(run.brief, {
+            generationRunId: runId,
+            stage: 'idea_generation',
+            textProvider: run.text_provider,
+            textModel: run.text_model,
+            ...callbacks,
+          }),
+          run.text_model,
         );
         await this.database.query('UPDATE generation_runs SET idea = $2::jsonb, updated_at = now() WHERE id = $1', [runId, JSON.stringify(idea)]);
         if (await this.pauseRequested(runId)) { await this.pauseAt(runId, 'user'); return; }
@@ -479,9 +540,16 @@ export class ProductionService {
         draft = await this.runStage(
           runId,
           'story_development',
-          'replicate',
+          run.text_provider,
           { ideaTopic: idea.topic },
-          () => this.textProvider.developStory(idea as ComicIdea, { generationRunId: runId, stage: 'story_development' }),
+          (callbacks) => this.textProvider.developStory(idea as ComicIdea, {
+            generationRunId: runId,
+            stage: 'story_development',
+            textProvider: run.text_provider,
+            textModel: run.text_model,
+            ...callbacks,
+          }),
+          run.text_model,
         );
         await this.database.query('UPDATE generation_runs SET story_draft = $2::jsonb, updated_at = now() WHERE id = $1', [runId, JSON.stringify(draft)]);
         if (await this.pauseRequested(runId)) { await this.pauseAt(runId, 'user'); return; }
@@ -499,12 +567,16 @@ export class ProductionService {
           const review = await this.runStage(
             runId,
             'editorial_review_round_' + iteration,
-            'replicate',
+            run.text_provider,
             { title: draft.title, diagnostics },
-            () => this.textProvider.reviewAndImproveStory(draft as ComicDraft, diagnostics, {
+            (callbacks) => this.textProvider.reviewAndImproveStory(draft as ComicDraft, diagnostics, {
               generationRunId: runId,
               stage: 'editorial_review_round_' + iteration,
+              textProvider: run.text_provider,
+              textModel: run.text_model,
+              ...callbacks,
             }),
+            run.text_model,
           );
           draft = comicDraftSchema.parse(review.story);
           const deterministic = this.quality.evaluate(draft);
@@ -518,7 +590,7 @@ export class ProductionService {
           if (accepted) break;
           if (iteration === 3) {
             await this.database.query(
-              "UPDATE generation_runs SET status = 'qa_failed', current_stage = 'editorial_rejected', error_message = 'Story did not meet the editorial quality threshold after three review rounds.', updated_at = now() WHERE id = $1",
+              "UPDATE generation_runs SET status = 'qa_failed', quota_consumed = false, current_stage = 'editorial_rejected', error_message = 'Story did not meet the editorial quality threshold after three review rounds.', updated_at = now() WHERE id = $1",
               [runId],
             );
             await this.audit(this.database, 'generation.qa_failed', runId, {
@@ -533,7 +605,7 @@ export class ProductionService {
         }
         if (!approvedReview || !this.quality.meetsEditorialThreshold(approvedReview.scores, diagnostics)) {
           await this.database.query(
-            "UPDATE generation_runs SET status = 'qa_failed', current_stage = 'editorial_rejected', updated_at = now() WHERE id = $1",
+            "UPDATE generation_runs SET status = 'qa_failed', quota_consumed = false, current_stage = 'editorial_rejected', updated_at = now() WHERE id = $1",
             [runId],
           );
           return;
@@ -542,12 +614,16 @@ export class ProductionService {
         const imagePrompts = await this.runStage(
           runId,
           'image_prompt_engineering',
-          'replicate',
+          run.text_provider,
           { title: draft.title, slideCount: draft.slides.length },
-          () => this.textProvider.createImagePrompts(draft as ComicDraft, {
+          (callbacks) => this.textProvider.createImagePrompts(draft as ComicDraft, {
             generationRunId: runId,
             stage: 'image_prompt_engineering',
+            textProvider: run.text_provider,
+            textModel: run.text_model,
+            ...callbacks,
           }),
+          run.text_model,
         );
         finalStory = comicStorySchema.parse({
           ...draft,
@@ -657,7 +733,7 @@ export class ProductionService {
       const exponentialSeconds = Math.min(15 * 60, 15 * (2 ** run.retry_count));
       const delaySeconds = Math.min(15 * 60, exponentialSeconds + randomInt(0, Math.max(1, Math.ceil(exponentialSeconds * 0.25))));
       await this.database.query(
-        "UPDATE generation_runs SET status = 'failed', retry_count = CASE WHEN $2::boolean AND retry_count < 3 THEN retry_count + 1 ELSE retry_count END, next_retry_at = CASE WHEN $2::boolean AND retry_count < 3 THEN now() + ($3::text || ' seconds')::interval ELSE NULL END, error_message = $4, updated_at = now() WHERE id = $1 AND status = 'running'",
+        "UPDATE generation_runs SET status = 'failed', quota_consumed = false, retry_count = CASE WHEN $2::boolean AND retry_count < 3 THEN retry_count + 1 ELSE retry_count END, next_retry_at = CASE WHEN $2::boolean AND retry_count < 3 THEN now() + ($3::text || ' seconds')::interval ELSE NULL END, error_message = $4, updated_at = now() WHERE id = $1 AND status = 'running'",
         [runId, retryable, String(delaySeconds), message],
       );
       await this.audit(this.database, 'generation.failed', runId, { error: message, retryable });
@@ -706,7 +782,8 @@ export class ProductionService {
     stage: string,
     provider: string,
     inputMetadata: unknown,
-    operation: () => Promise<T>,
+    operation: (callbacks: GenerationStageCallbacks) => Promise<T>,
+    selectedModel?: string | null,
   ): Promise<T> {
     const attemptResult = await this.database.query<{ attempt: number }>(
       'SELECT COALESCE(MAX(attempt), 0) + 1 AS attempt FROM generation_stage_runs WHERE generation_run_id = $1 AND stage = $2',
@@ -724,30 +801,78 @@ export class ProductionService {
     const stageId = inserted.rows[0]?.id;
     if (!stageId) throw new Error('Unable to record generation stage');
     await this.audit(this.database, 'generation.updated', runId, { stage, status: 'started' });
+    let rawModelResponse: unknown;
+    let hasRawModelResponse = false;
+    let serverExtracted: unknown;
+    let hasServerExtracted = false;
+    let lastRawPersistedAt = Date.now();
+    const callbacks: GenerationStageCallbacks = {
+      onRequest: async (request) => {
+        await this.database.query(
+          "UPDATE generation_stage_runs SET input_metadata = input_metadata || $2::jsonb WHERE id = $1",
+          [stageId, JSON.stringify({ modelRequest: request })],
+        );
+      },
+      onRawResponse: async (response) => {
+        rawModelResponse = response;
+        hasRawModelResponse = true;
+        if (Date.now() - lastRawPersistedAt < 750) return;
+        lastRawPersistedAt = Date.now();
+        await this.database.query(
+          "UPDATE generation_stage_runs SET output_metadata = output_metadata || $2::jsonb WHERE id = $1",
+          [stageId, JSON.stringify({ rawModelResponse })],
+        );
+      },
+      onExtractedResponse: async (response) => {
+        serverExtracted = response;
+        hasServerExtracted = true;
+        await this.database.query(
+          "UPDATE generation_stage_runs SET output_metadata = output_metadata || $2::jsonb WHERE id = $1",
+          [stageId, JSON.stringify({ serverExtracted })],
+        );
+      },
+    };
     try {
-      const output = await operation();
+      const output = await operation(callbacks);
       const execution = await this.database.query<{ model: string | null }>(
         'SELECT model FROM prompt_executions WHERE generation_run_id = $1 AND result_reference = $2 ORDER BY created_at DESC LIMIT 1',
         [runId, runId + ':' + stage],
       );
-      const configuredModel = provider === 'replicate'
-        ? stage.startsWith('image_generation_')
-          ? this.config.get<string>('REPLICATE_IMAGE_MODEL', 'kwaivgi/kling-v4-image')
-          : this.config.get<string>('REPLICATE_TEXT_MODEL', 'ibm-granite/granite-3.1-8b-instruct')
-        : null;
+      const configuredModel = stage.startsWith('image_generation_')
+        ? this.config.get<string>('REPLICATE_IMAGE_MODEL', 'kwaivgi/kling-v4-image')
+        : selectedModel ?? (provider === 'openrouter'
+          ? this.config.get<string>('OPENROUTER_TEXT_MODEL', 'meta-llama/llama-3.3-70b-instruct:free')
+          : provider === 'replicate'
+            ? this.config.get<string>('REPLICATE_TEXT_MODEL', 'ibm-granite/granite-3.1-8b-instruct')
+            : null);
       const model = execution.rows[0]?.model ?? configuredModel;
+      const outputMetadata = hasRawModelResponse || hasServerExtracted
+        ? {
+            ...(hasRawModelResponse ? { rawModelResponse } : {}),
+            serverExtracted: hasServerExtracted ? serverExtracted : output,
+          }
+        : this.stageOutput(output);
       await this.database.query(
         "UPDATE generation_stage_runs SET status = 'completed', model = $2, output_metadata = $3::jsonb, finished_at = now() WHERE id = $1",
-        [stageId, model, JSON.stringify(this.stageOutput(output))],
+        [stageId, model, JSON.stringify(outputMetadata)],
       );
       await this.audit(this.database, 'generation.updated', runId, { stage, status: 'completed', output: this.stageOutput(output) });
       return output;
     } catch (error) {
+      const outputMetadata: Record<string, unknown> = {};
+      if (hasRawModelResponse) outputMetadata.rawModelResponse = rawModelResponse;
+      if (hasServerExtracted) outputMetadata.serverExtracted = serverExtracted;
+      if (isRecord(error) && Array.isArray(error.issues)) outputMetadata.validationErrors = error.issues;
       await this.database.query(
-        "UPDATE generation_stage_runs SET status = 'failed', error_message = $2, finished_at = now() WHERE id = $1",
-        [stageId, safeErrorMessage(error)],
+        "UPDATE generation_stage_runs SET status = 'failed', error_message = $2, output_metadata = $3::jsonb, finished_at = now() WHERE id = $1",
+        [stageId, safeErrorMessage(error), JSON.stringify(outputMetadata)],
       );
-      await this.audit(this.database, 'generation.updated', runId, { stage, status: 'failed', error: safeErrorMessage(error) });
+      await this.audit(this.database, 'generation.updated', runId, {
+        stage,
+        status: 'failed',
+        error: safeErrorMessage(error),
+        output: outputMetadata,
+      });
       throw error;
     }
   }
@@ -781,6 +906,8 @@ export class ProductionService {
     return {
       id: run.id,
       requestKey: run.request_key,
+      textProvider: run.text_provider,
+      textModel: run.text_model,
       quotaDate: run.quota_date,
       quotaConsumed: run.quota_consumed,
       status: run.status,
