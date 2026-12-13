@@ -564,7 +564,7 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
     model: string,
     systemPrompt: string,
     prompt: string,
-    parameters: { temperature: number; max_tokens: number; min_tokens: number; top_p: number; top_k: number },
+    parameters: { temperature: number; max_tokens: number; top_p: number },
     onRawResponse?: GenerationPromptContext['onRawResponse'],
   ): Promise<string> {
     const token = this.config.get<string>('OPENROUTER_API_KEY');
