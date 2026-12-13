@@ -174,13 +174,17 @@ export function ProductionPage() {
   const stageName = String(run?.currentStage ?? '');
   const step = currentIndex >= 0 ? currentIndex : stageName.startsWith('editorial_review') || stageName === 'image_prompt_engineering' || awaiting ? 2 : stageName.startsWith('image_generation') || stageName === 'visual_qa' || ready ? 3 : 0;
   const scoreLabels: Record<string, string> = { hook: 'Hook', storyDevelopment: 'Развитие', plotTurn: 'Поворот', logic: 'Логика', transitions: 'Переходы', characterConsistency: 'Персонажи', ending: 'Финал', visualClarity: 'Визуальная ясность' };
+  const replicateOptions = replicateModelList.map((model) => ({
+    value: 'replicate|' + model.id,
+    label: model.name,
+  }));
+  if (textProvider === 'replicate' && textModel && !replicateModelList.some((model) => model.id === textModel)) {
+    replicateOptions.unshift({ value: 'replicate|' + textModel, label: textModel });
+  }
   const modelOptions = [
     {
       label: 'Replicate',
-      options: replicateModelList.map((model) => ({
-        value: 'replicate|' + model.id,
-        label: model.name,
-      })),
+      options: replicateOptions,
     },
     {
       label: 'OpenRouter · бесплатные',
