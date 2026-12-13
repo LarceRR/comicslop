@@ -77,7 +77,7 @@ describe('Replicate generation providers', () => {
     }));
     expect(stream).toHaveBeenCalledWith('openai/gpt-oss-20b', expect.objectContaining({
       input: expect.objectContaining({
-        prompt: expect.stringContaining('USER:\\nCreative brief:'),
+        prompt: expect.stringContaining('USER:\nCreative brief:'),
         max_tokens: 1800,
       }),
       signal: expect.any(AbortSignal),

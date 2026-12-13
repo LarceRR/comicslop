@@ -72,7 +72,7 @@ describe('SocialConnectionsService security boundaries', () => {
               provider: 'instagram',
               external_id: '17841400000000000',
               display_name: '@comicslop',
-              granted_scopes: ['instagram_basic', 'instagram_content_publish'],
+              granted_scopes: ['instagram_basic', 'instagram_content_publish', 'instagram_manage_insights'],
               status: 'connected',
               token_expires_at: null,
               connected_at: savedAt,
