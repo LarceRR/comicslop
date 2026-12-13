@@ -378,7 +378,7 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
           input: buildReplicateTextInput(undefined, systemPrompt, prompt, maxTokens),
           stream: 'automatic when supported by the selected model',
         };
-    await context?.onRequest?.(modelRequest);
+    if (provider === 'openrouter') await context?.onRequest?.(modelRequest);
     const executionId = template
       ? await startPromptExecution(this.database, template, model, actualPrompt, variables, parameters, context)
       : undefined;
@@ -388,7 +388,14 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
       if (provider === 'openrouter') {
         content = await this.runOpenRouter(model, systemPrompt, prompt, parameters, context?.onRawResponse);
       } else {
-        content = await this.runReplicateStream(model, systemPrompt, prompt, maxTokens, context?.onRawResponse);
+        content = await this.runReplicateStream(
+          model,
+          systemPrompt,
+          prompt,
+          maxTokens,
+          context?.onRequest,
+          context?.onRawResponse,
+        );
       }
       await context?.onRawResponse?.(content);
       await finishPromptExecution(this.database, executionId, startedAt, 'completed');
@@ -404,6 +411,7 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
     systemPrompt: string,
     userPrompt: string,
     maxTokens: number,
+    onRequest?: GenerationPromptContext['onRequest'],
     onRawResponse?: GenerationPromptContext['onRawResponse'],
   ): Promise<string> {
     const client = this.getClient();
@@ -433,6 +441,13 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
       );
     }
 
+    await onRequest?.({
+      ...('model' in predictionRequest
+        ? { model: predictionRequest.model }
+        : { version: predictionRequest.version }),
+      input,
+      stream: 'automatic when supported by the selected model',
+    });
     const prediction = await client.predictions.create(predictionRequest);
     if (prediction.status === 'failed' || prediction.status === 'canceled') {
       throw new Error(
