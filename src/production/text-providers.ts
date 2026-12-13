@@ -496,7 +496,7 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
         return;
       }
 
-      const data = dataLines.join('\\n');
+      const data = dataLines.join('\n');
       if (eventName === 'output') {
         output += data;
         await onRawResponse?.(output);
@@ -537,15 +537,15 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
       while (!receivedDone) {
         const { done, value } = await reader.read();
         pending += decoder.decode(value, { stream: !done });
-        let lineBreak = pending.indexOf('\\n');
+        let lineBreak = pending.indexOf('\n');
         while (lineBreak >= 0 && !receivedDone) {
-          await consumeLine(pending.slice(0, lineBreak).replace(/\\r$/, ''));
+          await consumeLine(pending.slice(0, lineBreak).replace(/\r$/, ''));
           pending = pending.slice(lineBreak + 1);
-          lineBreak = pending.indexOf('\\n');
+          lineBreak = pending.indexOf('\n');
         }
         if (done) break;
       }
-      if (pending) await consumeLine(pending.replace(/\\r$/, ''));
+      if (pending) await consumeLine(pending.replace(/\r$/, ''));
       await dispatchEvent();
     } finally {
       await reader.cancel().catch(() => undefined);
