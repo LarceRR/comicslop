@@ -125,6 +125,129 @@ async function finishPromptExecution(
   );
 }
 
+function recordAtPath(value: unknown, path: string[]): Record<string, unknown> | null {
+  let current: unknown = value;
+  for (const key of path) {
+    if (!isRecord(current)) return null;
+    current = current[key];
+  }
+  return isRecord(current) ? current : null;
+}
+
+function getReplicateInputProperties(openapiSchema: unknown): Record<string, unknown> | null {
+  const candidates = [
+    ['components', 'schemas', 'Input', 'properties'],
+    ['components', 'schemas', 'Input'],
+    ['definitions', 'Input', 'properties'],
+    ['definitions', 'Input'],
+    ['paths', '/predictions', 'post', 'requestBody', 'content', 'application/json', 'schema', 'properties'],
+    ['properties'],
+  ];
+
+  for (const path of candidates) {
+    const candidate = recordAtPath(openapiSchema, path);
+    if (candidate && (Object.keys(candidate).length === 0 || Object.values(candidate).some(isRecord))) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+function constrainNumberToSchema(value: number, definition: unknown): number {
+  if (!isRecord(definition)) return value;
+  let result = value;
+  if (typeof definition.minimum === 'number') result = Math.max(result, definition.minimum);
+  if (typeof definition.maximum === 'number') result = Math.min(result, definition.maximum);
+  if (definition.type === 'integer') result = Math.round(result);
+  if (Array.isArray(definition.enum)) {
+    const allowed = definition.enum.filter((item): item is number => typeof item === 'number');
+    if (allowed.length > 0 && !allowed.includes(result)) {
+      result = allowed.reduce((closest, item) =>
+        Math.abs(item - result) < Math.abs(closest - result) ? item : closest,
+      );
+    }
+  }
+  return result;
+}
+
+function buildReplicateTextInput(
+  openapiSchema: unknown,
+  systemPrompt: string,
+  userPrompt: string,
+  maxTokens: number,
+): Record<string, unknown> {
+  const properties = getReplicateInputProperties(openapiSchema);
+  const supports = (key: string) => properties
+    ? Object.prototype.hasOwnProperty.call(properties, key)
+    : key === 'prompt';
+  const actualPrompt = 'SYSTEM:\\n' + systemPrompt + '\\n\\nUSER:\\n' + userPrompt;
+  const input: Record<string, unknown> = {};
+
+  if (supports('messages')) {
+    input.messages = [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt },
+    ];
+  } else if (supports('system_prompt') && supports('prompt')) {
+    input.system_prompt = systemPrompt;
+    input.prompt = userPrompt;
+  } else if (supports('prompt')) {
+    input.prompt = actualPrompt;
+  } else if (supports('text')) {
+    input.text = actualPrompt;
+  } else if (supports('query')) {
+    input.query = userPrompt;
+  } else {
+    throw new Error(
+      'Selected Replicate model has no supported text input field in its API schema (expected prompt, messages, text or query).',
+    );
+  }
+
+  const parameters: Array<[string, number]> = [
+    ['max_tokens', maxTokens],
+    ['max_new_tokens', maxTokens],
+    ['max_completion_tokens', maxTokens],
+    ['temperature', 0.55],
+    ['top_p', 0.9],
+    ['top_k', 50],
+    ['min_tokens', 0],
+  ];
+  for (const [key, value] of parameters) {
+    if (supports(key)) input[key] = constrainNumberToSchema(value, properties?.[key]);
+  }
+
+  return input;
+}
+
+function parseReplicateModelIdentifier(identifier: string): {
+  owner: string;
+  name: string;
+  version?: string;
+} {
+  const match = /^(?<owner>[^/]+)\\/(?<name>[^/:]+)(?::(?<version>.+))?$/.exec(identifier.trim());
+  const owner = match?.groups?.owner;
+  const name = match?.groups?.name;
+  const version = match?.groups?.version;
+  if (!owner || !name || (identifier.includes(':') && !version)) {
+    throw new Error(`Invalid Replicate model identifier: ${identifier}. Expected owner/name or owner/name:version.`);
+  }
+  return { owner, name, ...(version ? { version } : {}) };
+}
+
+function describeReplicateStreamError(data: string): string {
+  try {
+    const parsed: unknown = JSON.parse(data);
+    if (isRecord(parsed)) {
+      for (const key of ['detail', 'error', 'message']) {
+        if (typeof parsed[key] === 'string') return parsed[key] as string;
+      }
+    }
+  } catch {
+    // Preserve the original event payload when Replicate sends non-JSON text.
+  }
+  return data || 'Unknown Replicate stream error';
+}
+
 function extractJson(content: string): unknown {
   for (let start = content.indexOf('{'); start >= 0; start = content.indexOf('{', start + 1)) {
     let depth = 0;
@@ -250,7 +373,11 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
           top_p: parameters.top_p,
           stream: true,
         }
-      : { model, input: { prompt: actualPrompt, ...parameters }, stream: true };
+      : {
+          model,
+          input: buildReplicateTextInput(undefined, systemPrompt, prompt, maxTokens),
+          stream: 'automatic when supported by the selected model',
+        };
     await context?.onRequest?.(modelRequest);
     const executionId = template
       ? await startPromptExecution(this.database, template, model, actualPrompt, variables, parameters, context)
@@ -261,7 +388,7 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
       if (provider === 'openrouter') {
         content = await this.runOpenRouter(model, systemPrompt, prompt, parameters, context?.onRawResponse);
       } else {
-        content = await this.runReplicateStream(model, actualPrompt, parameters, context?.onRawResponse);
+        content = await this.runReplicateStream(model, systemPrompt, prompt, maxTokens, context?.onRawResponse);
       }
       await context?.onRawResponse?.(content);
       await finishPromptExecution(this.database, executionId, startedAt, 'completed');
@@ -274,60 +401,72 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
 
   private async runReplicateStream(
     model: string,
-    prompt: string,
-    parameters: { temperature: number; max_tokens: number; min_tokens: number; top_p: number; top_k: number },
+    systemPrompt: string,
+    userPrompt: string,
+    maxTokens: number,
     onRawResponse?: GenerationPromptContext['onRawResponse'],
   ): Promise<string> {
     const client = this.getClient();
     const signal = AbortSignal.timeout(8 * 60 * 1000);
-    const separator = model.lastIndexOf(':');
-    const slash = model.indexOf('/');
-    if (slash <= 0 || slash === model.length - 1) {
-      throw new Error(`Invalid Replicate model identifier: ${model}`);
-    }
-    const explicitVersion = separator > slash ? model.slice(separator + 1) : '';
-    let version = explicitVersion;
-    if (!version) {
-      const owner = model.slice(0, slash);
-      const name = model.slice(slash + 1);
-      const metadata = await client.models.get(owner, name, { signal });
-      version = metadata.latest_version?.id ?? '';
-    }
-    if (!version) {
-      throw new Error(`Replicate model ${model} does not expose a latest version`);
+    const identifier = parseReplicateModelIdentifier(model);
+    const metadata = await client.models.get(identifier.owner, identifier.name, { signal });
+    const input = buildReplicateTextInput(
+      metadata.latest_version?.openapi_schema,
+      systemPrompt,
+      userPrompt,
+      maxTokens,
+    );
+
+    // Official models are addressed by owner/name. Community models require a
+    // concrete version; an explicitly selected version always takes precedence.
+    const predictionRequest = identifier.version
+      ? { version: identifier.version, input, signal }
+      : metadata.is_official
+        ? { model: `${identifier.owner}/${identifier.name}`, input, signal }
+        : metadata.latest_version?.id
+          ? { version: metadata.latest_version.id, input, signal }
+          : null;
+
+    if (!predictionRequest) {
+      throw new Error(
+        `Replicate community model ${identifier.owner}/${identifier.name} has no published latest version.`,
+      );
     }
 
-    const prediction = await client.predictions.create({
-      version,
-      input: { prompt, ...parameters },
-      stream: true,
-      signal,
-    });
+    const prediction = await client.predictions.create(predictionRequest);
+    if (prediction.status === 'failed' || prediction.status === 'canceled') {
+      throw new Error(
+        `Replicate prediction ${prediction.status}: ${String(prediction.error ?? 'No error details returned')}`,
+      );
+    }
 
     if (!prediction.urls.stream) {
+      // Some models do not expose an SSE output URL. Wait for this same
+      // prediction instead of starting a second, potentially billable run.
       const completed = await client.wait(prediction, { interval: 1000 });
-      const content = replicateOutputText(completed.output);
-      if (!content.trim()) {
+      if (completed.status === 'failed' || completed.status === 'canceled') {
+        throw new Error(
+          `Replicate prediction ${completed.status}: ${String(completed.error ?? 'No error details returned')}`,
+        );
+      }
+      const result = replicateOutputText(completed.output);
+      if (!result.trim()) {
         throw new Error('Replicate prediction completed without textual output');
       }
-      await onRawResponse?.(content);
-      return content;
+      await onRawResponse?.(result);
+      return result;
     }
 
-    const token = this.config.get<string>('REPLICATE_API_TOKEN');
-    if (!token) {
-      throw new ServiceUnavailableException('REPLICATE_API_TOKEN is required to stream text output.');
-    }
-    const response = await fetch(prediction.urls.stream, {
-      headers: {
-        Accept: 'text/event-stream',
-        Authorization: `Bearer ${token}`,
-      },
+    // Replicate's JavaScript SDK reads urls.stream with its configured fetch
+    // and Accept header, without re-sending the API token to the stream host.
+    // The stream URL is already scoped to this prediction.
+    const response = await client.fetch(prediction.urls.stream, {
+      headers: { Accept: 'text/event-stream' },
       signal,
     });
     if (!response.ok) {
       const detail = await response.text();
-      throw new Error(`Replicate text stream failed (HTTP ${response.status}): ${detail.slice(0, 1000)}`);
+      throw new Error(`Replicate output stream request failed (HTTP ${response.status}): ${detail.slice(0, 1000)}`);
     }
     if (!response.body) {
       throw new Error('Replicate returned an empty text stream');
@@ -338,7 +477,7 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
     let pending = '';
     let eventName = 'message';
     let dataLines: string[] = [];
-    let content = '';
+    let output = '';
     let receivedDone = false;
 
     const dispatchEvent = async () => {
@@ -346,24 +485,28 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
         eventName = 'message';
         return;
       }
-      const data = dataLines.join('\n');
+
+      const data = dataLines.join('\\n');
       if (eventName === 'output') {
-        content += data;
-        await onRawResponse?.(content);
+        output += data;
+        await onRawResponse?.(output);
       } else if (eventName === 'error') {
-        throw new Error('Replicate text stream failed: ' + data.slice(0, 1000));
+        throw new Error(`Replicate output stream error: ${describeReplicateStreamError(data)}`);
       } else if (eventName === 'done') {
-        let completion: unknown;
+        let completion: unknown = {};
         try {
-          completion = JSON.parse(data) as unknown;
+          completion = data ? JSON.parse(data) as unknown : {};
         } catch {
           completion = data;
         }
-        if (isRecord(completion) && completion.reason === 'error') {
-          throw new Error('Replicate text prediction completed with an error: ' + data.slice(0, 1000));
+        if (isRecord(completion) && typeof completion.reason === 'string') {
+          if (completion.reason === 'error' || completion.reason === 'canceled') {
+            throw new Error(`Replicate prediction finished with reason "${completion.reason}".`);
+          }
         }
         receivedDone = true;
       }
+
       eventName = 'message';
       dataLines = [];
     };
@@ -384,27 +527,27 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
       while (!receivedDone) {
         const { done, value } = await reader.read();
         pending += decoder.decode(value, { stream: !done });
-        let lineBreak = pending.indexOf('\n');
+        let lineBreak = pending.indexOf('\\n');
         while (lineBreak >= 0 && !receivedDone) {
-          await consumeLine(pending.slice(0, lineBreak).replace(/\r$/, ''));
+          await consumeLine(pending.slice(0, lineBreak).replace(/\\r$/, ''));
           pending = pending.slice(lineBreak + 1);
-          lineBreak = pending.indexOf('\n');
+          lineBreak = pending.indexOf('\\n');
         }
         if (done) break;
       }
-      if (pending) await consumeLine(pending.replace(/\r$/, ''));
+      if (pending) await consumeLine(pending.replace(/\\r$/, ''));
       await dispatchEvent();
     } finally {
       await reader.cancel().catch(() => undefined);
     }
 
     if (!receivedDone) {
-      throw new Error('Replicate text stream ended before its done event');
+      throw new Error('Replicate output stream ended before its done event');
     }
-    if (!content.trim()) {
-      throw new Error('Replicate text stream completed without textual output');
+    if (!output.trim()) {
+      throw new Error('Replicate output stream completed without textual output');
     }
-    return content;
+    return output;
   }
 
   private async runOpenRouter(
