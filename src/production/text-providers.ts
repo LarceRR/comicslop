@@ -280,8 +280,25 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
   ): Promise<string> {
     const client = this.getClient();
     const signal = AbortSignal.timeout(8 * 60 * 1000);
+    const separator = model.lastIndexOf(':');
+    const slash = model.indexOf('/');
+    if (slash <= 0 || slash === model.length - 1) {
+      throw new Error(`Invalid Replicate model identifier: ${model}`);
+    }
+    const explicitVersion = separator > slash ? model.slice(separator + 1) : '';
+    let version = explicitVersion;
+    if (!version) {
+      const owner = model.slice(0, slash);
+      const name = model.slice(slash + 1);
+      const metadata = await client.models.get(owner, name, { signal });
+      version = metadata.latest_version?.id ?? '';
+    }
+    if (!version) {
+      throw new Error(`Replicate model ${model} does not expose a latest version`);
+    }
+
     const prediction = await client.predictions.create({
-      model,
+      version,
       input: { prompt, ...parameters },
       stream: true,
       signal,

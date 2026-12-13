@@ -8,6 +8,7 @@ jest.mock('replicate', () => ({ __esModule: true, default: jest.fn() }));
 const replicateConstructor = Replicate as unknown as jest.MockedClass<typeof Replicate>;
 const run = jest.fn();
 const predictionCreate = jest.fn();
+const modelGet = jest.fn();
 const wait = jest.fn();
 const database = () => ({ query: jest.fn().mockResolvedValue({ rows: [] }) });
 
@@ -45,9 +46,12 @@ describe('Replicate generation providers', () => {
     jest.clearAllMocks();
     run.mockReset();
     predictionCreate.mockReset();
+    modelGet.mockReset();
+    modelGet.mockResolvedValue({ latest_version: { id: 'resolved-model-version' } });
     wait.mockReset();
     replicateConstructor.mockImplementation(() => ({
       run,
+      models: { get: modelGet },
       predictions: { create: predictionCreate },
       wait,
     } as unknown as Replicate));
@@ -93,8 +97,11 @@ describe('Replicate generation providers', () => {
         model: 'openai/gpt-oss-20b',
         stream: true,
       }));
+      expect(modelGet).toHaveBeenCalledWith('openai', 'gpt-oss-20b', {
+        signal: expect.any(AbortSignal),
+      });
       expect(predictionCreate).toHaveBeenCalledWith(expect.objectContaining({
-        model: 'openai/gpt-oss-20b',
+        version: 'resolved-model-version',
         stream: true,
         input: expect.objectContaining({
           prompt: expect.stringContaining('USER:\nCreative brief:'),
@@ -167,6 +174,10 @@ describe('Replicate generation providers', () => {
 
     expect(idea.topic).toBe('A difficult everyday choice');
     expect(wait).toHaveBeenCalledWith(prediction, { interval: 1000 });
+    expect(predictionCreate).toHaveBeenCalledWith(expect.objectContaining({
+      version: 'resolved-model-version',
+      input: expect.objectContaining({ prompt: expect.stringContaining('USER:\\nCreative brief:') }),
+    }));
     expect(predictionCreate).toHaveBeenCalledTimes(1);
     expect(run).not.toHaveBeenCalled();
     expect(onRawResponse).toHaveBeenCalledWith(rawResponse);
