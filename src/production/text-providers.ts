@@ -180,7 +180,7 @@ function buildReplicateTextInput(
   const supports = (key: string) => properties
     ? Object.prototype.hasOwnProperty.call(properties, key)
     : key === 'prompt';
-  const actualPrompt = 'SYSTEM:\\n' + systemPrompt + '\\n\\nUSER:\\n' + userPrompt;
+  const actualPrompt = 'SYSTEM:\n' + systemPrompt + '\n\nUSER:\n' + userPrompt;
   const input: Record<string, unknown> = {};
 
   if (supports('messages')) {
@@ -224,7 +224,7 @@ function parseReplicateModelIdentifier(identifier: string): {
   name: string;
   version?: string;
 } {
-  const match = /^(?<owner>[^/]+)\\/(?<name>[^/:]+)(?::(?<version>.+))?$/.exec(identifier.trim());
+  const match = /^(?<owner>[^/]+)\/(?<name>[^/:]+)(?::(?<version>.+))?$/.exec(identifier.trim());
   const owner = match?.groups?.owner;
   const name = match?.groups?.name;
   const version = match?.groups?.version;
@@ -364,21 +364,16 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
       { role: 'system', content: systemPrompt },
       { role: 'user', content: prompt },
     ];
-    const modelRequest = provider === 'openrouter'
-      ? {
-          model,
-          messages,
-          temperature: parameters.temperature,
-          max_tokens: parameters.max_tokens,
-          top_p: parameters.top_p,
-          stream: true,
-        }
-      : {
-          model,
-          input: buildReplicateTextInput(undefined, systemPrompt, prompt, maxTokens),
-          stream: 'automatic when supported by the selected model',
-        };
-    if (provider === 'openrouter') await context?.onRequest?.(modelRequest);
+    if (provider === 'openrouter') {
+      await context?.onRequest?.({
+        model,
+        messages,
+        temperature: parameters.temperature,
+        max_tokens: parameters.max_tokens,
+        top_p: parameters.top_p,
+        stream: true,
+      });
+    }
     const executionId = template
       ? await startPromptExecution(this.database, template, model, actualPrompt, variables, parameters, context)
       : undefined;
