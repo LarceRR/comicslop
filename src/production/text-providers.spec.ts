@@ -118,7 +118,7 @@ describe('Replicate generation providers', () => {
       expect(onRequest).toHaveBeenCalledWith(expect.objectContaining({
         model: 'openai/gpt-oss-20b',
         input: expect.objectContaining({
-          prompt: expect.stringContaining('USER:\\nCreative brief:'),
+          prompt: expect.stringContaining('USER:\nCreative brief:'),
           max_tokens: 1800,
           temperature: 0.55,
           top_p: 0.9,
@@ -259,7 +259,7 @@ describe('Replicate generation providers', () => {
     expect(predictionCreate).toHaveBeenCalledWith(expect.objectContaining({
       version: 'community-model-version',
       input: expect.objectContaining({
-        prompt: expect.stringContaining('USER:\\nCreative brief:'),
+        prompt: expect.stringContaining('USER:\nCreative brief:'),
         max_new_tokens: 1800,
         temperature: 0.55,
         top_k: 50,
