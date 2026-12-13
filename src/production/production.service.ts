@@ -480,7 +480,7 @@ export class ProductionService {
 
   async cancelRun(runId: string) {
     const result = await this.database.query<{ quota_consumed: boolean }>(
-      "UPDATE generation_runs SET status = 'cancelled', quota_consumed = CASE WHEN started_at IS NULL THEN false ELSE quota_consumed END, pause_requested = false, updated_at = now(), completed_at = now() WHERE id = $1 AND status IN ('queued','paused','awaiting_approval') RETURNING quota_consumed",
+      "UPDATE generation_runs SET status = 'cancelled', quota_consumed = CASE WHEN started_at IS NULL THEN false ELSE quota_consumed END, pause_requested = false, updated_at = now(), completed_at = now() WHERE id = $1 AND ((status = 'queued' AND started_at IS NULL) OR status IN ('paused','awaiting_approval')) RETURNING quota_consumed",
       [runId],
     );
     if (result.rowCount) {
@@ -490,7 +490,7 @@ export class ProductionService {
     }
     const exists = await this.database.query('SELECT status FROM generation_runs WHERE id = $1', [runId]);
     if (!exists.rows[0]) throw new NotFoundException('Generation run was not found');
-    throw new ConflictException('A generation can only be cancelled while queued, paused, or awaiting approval');
+    throw new ConflictException('A generation can only be cancelled before its first worker claim, while paused, or while awaiting approval');
   }
 
   async processRun(runId: string): Promise<void> {
