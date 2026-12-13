@@ -229,6 +229,7 @@ export function ProductionPage() {
                   aria-label="Провайдер и модель текста"
                   showSearch
                   optionFilterProp="label"
+                  filterOption={textProvider !== "replicate"}
                   options={modelOptions}
                   loading={replicateModels.isLoading || openRouterModels.isLoading}
                   value={textModel ? textProvider + '|' + textModel : undefined}
