@@ -155,20 +155,6 @@ function extractJson(content: string): unknown {
   throw new Error('Text provider did not return a valid JSON object');
 }
 
-function outputText(output: unknown): string {
-  if (typeof output === 'string') return output;
-  if (Array.isArray(output) && output.every((part) =>
-    typeof part === 'string' || (isRecord(part) && typeof part.text === 'string'),
-  )) {
-    return output.map((part) => {
-      if (typeof part === 'string') return part;
-      if (isRecord(part) && typeof part.text === 'string') return part.text;
-      throw new Error('Text model returned an unexpected output shape');
-    }).join('');
-  }
-  throw new Error('Text model returned an unexpected output shape');
-}
-
 @Injectable()
 export class MultiProviderTextGenerationProvider implements TextGenerationProvider {
   private client?: Replicate;

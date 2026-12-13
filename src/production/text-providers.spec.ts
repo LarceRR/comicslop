@@ -16,7 +16,9 @@ function config(values: Record<string, string>): ConfigService {
 
 function replicateStream(events: Array<{ event: string; data: string }>) {
   return (async function* () {
-    for (const event of events) yield { ...event, id: String(Math.random()) };
+    for (const [index, event] of events.entries()) {
+      yield { ...event, id: String(index) };
+    }
   })();
 }
 
