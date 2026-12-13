@@ -336,6 +336,15 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
       } else if (eventName === 'error') {
         throw new Error('Replicate text stream failed: ' + data.slice(0, 1000));
       } else if (eventName === 'done') {
+        let completion: unknown;
+        try {
+          completion = JSON.parse(data) as unknown;
+        } catch {
+          completion = data;
+        }
+        if (isRecord(completion) && completion.reason === 'error') {
+          throw new Error('Replicate text prediction completed with an error: ' + data.slice(0, 1000));
+        }
         receivedDone = true;
       }
       eventName = 'message';

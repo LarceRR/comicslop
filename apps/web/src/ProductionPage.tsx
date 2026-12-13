@@ -48,7 +48,7 @@ function StageOutputView({ input, value, status }: { input: unknown; value: unkn
     <Col xs={24} lg={8}>
       <Card size="small" title="RAW-ответ модели" styles={{ body: { padding: 8 } }}>
         {rawModelResponse === undefined
-          ? <Typography.Text type="secondary">{status === 'started' ? 'Ожидание потока ответа…' : 'Провайдер не передал текст ответа'}</Typography.Text>
+          ? <Typography.Text type="secondary">{status === 'started' ? 'Ожидание ответа модели…' : 'Провайдер не передал текст ответа'}</Typography.Text>
           : typeof rawModelResponse === 'string'
             ? <pre ref={rawResponseRef} style={{ margin: 0, maxHeight: 420, overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', color: '#d8dce2', fontSize: 12, lineHeight: 1.55 }}>{rawModelResponse}</pre>
             : <JsonView value={rawModelResponse}/>}
@@ -108,7 +108,7 @@ export function ProductionPage() {
   const openRouterModelList = openRouterModels.data?.models ?? [];
   useEffect(() => {
     const models = textProvider === 'openrouter' ? openRouterModelList : replicateModelList;
-    if (!modelSearch.trim() && models?.length && !models.some((model) => model.id === textModel)) {
+    if (!modelSearch.trim() && !textModel && models.length) {
       setTextModel(models[0].id);
     }
   }, [textProvider, textModel, modelSearch, openRouterModelList, replicateModelList]);

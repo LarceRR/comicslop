@@ -117,6 +117,31 @@ describe('Replicate generation providers', () => {
     }
   });
 
+  it('rejects a Replicate stream whose done event reports a prediction error', async () => {
+    const prediction = {
+      id: 'prediction-stream-error',
+      status: 'processing',
+      urls: { get: 'https://api.replicate.com/v1/predictions/prediction-stream-error', stream: 'https://streaming.api.replicate.com/v1/predictions/prediction-stream-error' },
+    };
+    predictionCreate.mockResolvedValue(prediction);
+    const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue(replicateStreamResponse([
+      { event: 'output', data: '{"partial":true}' },
+      { event: 'done', data: '{"reason":"error"}' },
+    ]));
+    const provider = new MultiProviderTextGenerationProvider(config({
+      REPLICATE_API_TOKEN: 'test-token',
+    }), database() as never);
+
+    try {
+      await expect(provider.generateIdea('Create a social comic', {
+        textProvider: 'replicate',
+        textModel: 'openai/gpt-oss-20b',
+      })).rejects.toThrow('completed with an error');
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
   it('waits for the same Replicate prediction when a model does not expose a stream URL', async () => {
     const rawResponse = '{"topic":"A difficult everyday choice","audience":"Adults","emotionalTone":"Nostalgic","hook":"A familiar object reveals an old promise.","conflict":"A family must decide what to keep.","coreMessage":"Small memories matter.","sharePotential":"Many people recognize the feeling."}';
     const prediction = {
