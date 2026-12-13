@@ -8,7 +8,10 @@ let original;
 try {
   original = await readFile(envPath, 'utf8');
 } catch (error) {
-  throw new Error('Could not read ' + envPath + '. Run this script from the project root or pass the .env path.', { cause: error });
+  throw new Error(
+    'Could not read ' + envPath + '. Run this script from the project root or pass the .env path.',
+    { cause: error },
+  );
 }
 
 const timestamp = new Date().toISOString().replace(/[:.]/g, '-');

@@ -1,4 +1,11 @@
-import { createHash, createCipheriv, createDecipheriv, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import {
+  createHash,
+  createCipheriv,
+  createDecipheriv,
+  randomBytes,
+  scryptSync,
+  timingSafeEqual,
+} from 'node:crypto';
 
 export interface EncryptedPayload {
   version: 1;
@@ -35,7 +42,8 @@ export function makePasswordHash(password: string, salt = randomBytes(16)): stri
 function encryptionKey(encoded: string | undefined): Buffer {
   if (!encoded) throw new Error('TOKEN_ENCRYPTION_KEY is required to store social credentials');
   const key = Buffer.from(encoded, 'base64');
-  if (key.length !== 32) throw new Error('TOKEN_ENCRYPTION_KEY must be a base64-encoded 32-byte key');
+  if (key.length !== 32)
+    throw new Error('TOKEN_ENCRYPTION_KEY must be a base64-encoded 32-byte key');
   return key;
 }
 
@@ -43,10 +51,7 @@ export function encryptJson(value: unknown, encodedKey: string | undefined): Enc
   const key = encryptionKey(encodedKey);
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', key, iv);
-  const ciphertext = Buffer.concat([
-    cipher.update(JSON.stringify(value), 'utf8'),
-    cipher.final(),
-  ]);
+  const ciphertext = Buffer.concat([cipher.update(JSON.stringify(value), 'utf8'), cipher.final()]);
   return {
     version: 1,
     algorithm: 'aes-256-gcm',

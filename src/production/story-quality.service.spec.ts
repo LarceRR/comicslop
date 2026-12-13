@@ -26,9 +26,16 @@ describe('StoryQualityService', () => {
     const story = await provider.generateStory('A short, kind story');
     story.panels = story.panels.map((panel, index) =>
       index === 1
-        ? { ...panel, interactions: [{ kind: 'physical_contact', consent: false, description: 'Unwanted contact' }] }
+        ? {
+            ...panel,
+            interactions: [
+              { kind: 'physical_contact', consent: false, description: 'Unwanted contact' },
+            ],
+          }
         : panel,
     );
-    expect(quality.evaluate(story).map((item) => item.code)).toContain('consent_or_boundary_violation');
+    expect(quality.evaluate(story).map((item) => item.code)).toContain(
+      'consent_or_boundary_violation',
+    );
   });
 });

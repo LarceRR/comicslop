@@ -12,17 +12,31 @@ async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, { bufferLogs: true, bodyParser: false });
   app.use(json({ limit: '25mb' }));
   const config = app.get(ConfigService);
-  const apiPath = '/' + config.getOrThrow<string>('API_PREFIX').split('/').filter(Boolean).join('/');
+  const apiPath =
+    '/' + config.getOrThrow<string>('API_PREFIX').split('/').filter(Boolean).join('/');
   const webRoot = join(__dirname, '../public');
   if (existsSync(webRoot)) {
     const staticFiles = serveStatic(webRoot, { index: false, fallthrough: true });
     app.use((request: Request, response: Response, next: NextFunction) => {
-      if (request.path === apiPath || request.path.startsWith(apiPath + '/') || request.path.startsWith('/health/')) return next();
+      if (
+        request.path === apiPath ||
+        request.path.startsWith(apiPath + '/') ||
+        request.path.startsWith('/health/')
+      )
+        return next();
       staticFiles(request, response, next);
     });
     app.use((request: Request, response: Response, next: NextFunction) => {
-      if (request.method !== 'GET' || request.path === apiPath || request.path.startsWith(apiPath + '/') || request.path.startsWith('/health/')) return next();
-      response.sendFile(join(webRoot, 'index.html'), (error?: Error) => { if (error) next(error); });
+      if (
+        request.method !== 'GET' ||
+        request.path === apiPath ||
+        request.path.startsWith(apiPath + '/') ||
+        request.path.startsWith('/health/')
+      )
+        return next();
+      response.sendFile(join(webRoot, 'index.html'), (error?: Error) => {
+        if (error) next(error);
+      });
     });
   }
   const logger = await app.resolve(PinoLogger);

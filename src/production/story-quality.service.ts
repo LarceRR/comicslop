@@ -51,7 +51,8 @@ export class StoryQualityService {
           code: 'missing_causal_link',
           severity: 'blocking',
           panelOrder: panel.order,
-          message: 'Every panel must establish what led to its action and what changes because of it.',
+          message:
+            'Every panel must establish what led to its action and what changes because of it.',
         });
       }
       if (!panel.reaction.trim()) {
@@ -68,7 +69,10 @@ export class StoryQualityService {
             code: 'consent_or_boundary_violation',
             severity: 'blocking',
             panelOrder: panel.order,
-            message: 'The story contains ' + interaction.kind + ' without explicit consent or authorization.',
+            message:
+              'The story contains ' +
+              interaction.kind +
+              ' without explicit consent or authorization.',
           });
         }
       }
@@ -82,20 +86,25 @@ export class StoryQualityService {
             code: 'unexplained_transition',
             severity: 'blocking',
             panelOrder: panel.order,
-            message: 'A location or time change needs an explicit action explaining how the characters got there.',
+            message:
+              'A location or time change needs an explicit action explaining how the characters got there.',
           });
         }
         const previousObjects = new Set(previous.visibleObjects);
         const currentObjects = new Set(panel.visibleObjects);
         const changes = new Map(panel.objectChanges.map((change) => [change.objectId, change]));
         for (const objectId of currentObjects) {
-          if (!previousObjects.has(objectId) && changes.get(objectId)?.change !== 'introduced' &&
-              changes.get(objectId)?.change !== 'recovered') {
+          if (
+            !previousObjects.has(objectId) &&
+            changes.get(objectId)?.change !== 'introduced' &&
+            changes.get(objectId)?.change !== 'recovered'
+          ) {
             diagnostics.push({
               code: 'unexplained_object_appearance',
               severity: 'blocking',
               panelOrder: panel.order,
-              message: 'Object "' + objectId + '" appeared without an introduction or recovery action.',
+              message:
+                'Object "' + objectId + '" appeared without an introduction or recovery action.',
             });
           }
         }
@@ -107,7 +116,10 @@ export class StoryQualityService {
                 code: 'unexplained_object_disappearance',
                 severity: 'blocking',
                 panelOrder: panel.order,
-                message: 'Object "' + objectId + '" disappeared without an action explaining its removal or transfer.',
+                message:
+                  'Object "' +
+                  objectId +
+                  '" disappeared without an action explaining its removal or transfer.',
               });
             }
           }

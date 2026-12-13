@@ -35,14 +35,17 @@ describe('OwnerAuthService', () => {
   it('rejects a wrong password without opening a session', async () => {
     const database = { query: jest.fn() };
     const config = {
-      get: (key: string) => key === 'OWNER_PASSWORD_HASH' ? makePasswordHash('right-password') : undefined,
+      get: (key: string) =>
+        key === 'OWNER_PASSWORD_HASH' ? makePasswordHash('right-password') : undefined,
     };
     const service = new OwnerAuthService(
       database as unknown as Pool,
       config as unknown as ConfigService,
     );
 
-    await expect(service.createSession('wrong-password')).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(service.createSession('wrong-password')).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
     expect(database.query).not.toHaveBeenCalled();
   });
 });

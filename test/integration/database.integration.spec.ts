@@ -44,13 +44,32 @@ describe('PostgreSQL integration', () => {
       '0006_media_storage_cleanup',
       '0007_publication_provider_limits',
     ];
-    const migrations = await pool.query('SELECT id FROM schema_migrations WHERE id = ANY($1::text[])', [migrationIds]);
+    const migrations = await pool.query(
+      'SELECT id FROM schema_migrations WHERE id = ANY($1::text[])',
+      [migrationIds],
+    );
     const tables = await pool.query(
-      'SELECT name, to_regclass(\'public.\' || name) AS table_name FROM unnest($1::text[]) AS items(name)',
-      [['system_settings', 'owner_sessions', 'oauth_states', 'social_connections', 'generation_runs', 'generation_stage_runs', 'content_items', 'media_assets', 'media_storage_intents', 'distributions', 'publication_deliveries', 'publication_attempts', 'job_outbox']],
+      "SELECT name, to_regclass('public.' || name) AS table_name FROM unnest($1::text[]) AS items(name)",
+      [
+        [
+          'system_settings',
+          'owner_sessions',
+          'oauth_states',
+          'social_connections',
+          'generation_runs',
+          'generation_stage_runs',
+          'content_items',
+          'media_assets',
+          'media_storage_intents',
+          'distributions',
+          'publication_deliveries',
+          'publication_attempts',
+          'job_outbox',
+        ],
+      ],
     );
     const forbidden = await pool.query(
-      'SELECT name, to_regclass(\'public.\' || name) AS table_name FROM unnest($1::text[]) AS items(name)',
+      "SELECT name, to_regclass('public.' || name) AS table_name FROM unnest($1::text[]) AS items(name)",
       [['users', 'workspaces', 'workspace_members', 'invitations']],
     );
 
@@ -58,7 +77,6 @@ describe('PostgreSQL integration', () => {
     expect(tables.rows.every((row) => row.table_name !== null)).toBe(true);
     expect(forbidden.rows.every((row) => row.table_name === null)).toBe(true);
   });
-
 
   it('reserves the daily quota atomically under concurrent requests and reuses an idempotency key', async () => {
     if (!pool) throw new Error('Database pool was not initialized');
@@ -70,9 +88,17 @@ describe('PostgreSQL integration', () => {
     const prefix = 'quota-concurrency-' + randomUUID();
     const config = new ConfigService({});
     const service = new ProductionService(
-      pool, {} as never, {} as never, {} as never, {} as never, {} as never, config,
+      pool,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      config,
     );
-    await pool.query("UPDATE generation_schedule_settings SET timezone = 'UTC', daily_quota = 1, paused = false WHERE singleton = true");
+    await pool.query(
+      "UPDATE generation_schedule_settings SET timezone = 'UTC', daily_quota = 1, paused = false WHERE singleton = true",
+    );
     try {
       const brief = 'Create one valid comic for the quota concurrency test.';
       const results = await Promise.allSettled([
@@ -87,12 +113,14 @@ describe('PostgreSQL integration', () => {
         expect(rejected[0].reason.getStatus()).toBe(429);
       }
       const acceptedRun = accepted[0];
-      if (acceptedRun?.status !== 'fulfilled' || !acceptedRun.value.run) throw new Error('Expected one accepted generation');
+      if (acceptedRun?.status !== 'fulfilled' || !acceptedRun.value.run)
+        throw new Error('Expected one accepted generation');
       const acceptedRequestKey = acceptedRun.value.run.requestKey;
       const reused = await service.createRun(brief, acceptedRequestKey);
       expect(reused.reused).toBe(true);
-      await expect(service.createRun(brief + ' with a different story', acceptedRequestKey))
-        .rejects.toMatchObject({ name: 'ConflictException' });
+      await expect(
+        service.createRun(brief + ' with a different story', acceptedRequestKey),
+      ).rejects.toMatchObject({ name: 'ConflictException' });
       const count = await pool.query<{ count: string }>(
         'SELECT count(*)::text AS count FROM generation_runs WHERE request_key LIKE $1',
         [prefix + '%'],
@@ -111,7 +139,6 @@ describe('PostgreSQL integration', () => {
     }
   });
 
-
   it('releases quota only when a queued run is cancelled before its first worker claim', async () => {
     if (!pool) throw new Error('Database pool was not initialized');
     const original = await pool.query<{ timezone: string; daily_quota: number; paused: boolean }>(
@@ -120,26 +147,56 @@ describe('PostgreSQL integration', () => {
     const previous = original.rows[0];
     if (!previous) throw new Error('Schedule settings row was not initialized');
     const prefix = 'quota-cancel-' + randomUUID();
-    const service = new ProductionService(pool, {} as never, {} as never, {} as never, {} as never, {} as never, new ConfigService({}));
-    await pool.query("UPDATE generation_schedule_settings SET timezone = 'UTC', daily_quota = 1, paused = false WHERE singleton = true");
+    const service = new ProductionService(
+      pool,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      new ConfigService({}),
+    );
+    await pool.query(
+      "UPDATE generation_schedule_settings SET timezone = 'UTC', daily_quota = 1, paused = false WHERE singleton = true",
+    );
     try {
-      const first = await service.createRun('A queued comic that is cancelled before start.', prefix + '-before-start');
+      const first = await service.createRun(
+        'A queued comic that is cancelled before start.',
+        prefix + '-before-start',
+      );
       if (!first.run) throw new Error('Expected queued run');
-      await expect(service.cancelRun(first.run.id)).resolves.toMatchObject({ cancelled: true, quotaReleased: true });
-      const second = await service.createRun('A comic that is started and later retried.', prefix + '-after-start');
+      await expect(service.cancelRun(first.run.id)).resolves.toMatchObject({
+        cancelled: true,
+        quotaReleased: true,
+      });
+      const second = await service.createRun(
+        'A comic that is started and later retried.',
+        prefix + '-after-start',
+      );
       if (!second.run) throw new Error('Expected second queued run');
-      await pool.query("UPDATE generation_runs SET status = 'failed', started_at = now(), completed_at = now() WHERE id = $1", [second.run.id]);
+      await pool.query(
+        "UPDATE generation_runs SET status = 'failed', started_at = now(), completed_at = now() WHERE id = $1",
+        [second.run.id],
+      );
       await service.retryRun(second.run.id);
-      await expect(service.cancelRun(second.run.id)).rejects.toMatchObject({ name: 'ConflictException' });
+      await expect(service.cancelRun(second.run.id)).rejects.toMatchObject({
+        name: 'ConflictException',
+      });
       const row = await pool.query<{ status: string; quota_consumed: boolean }>(
         'SELECT status, quota_consumed FROM generation_runs WHERE id = $1',
         [second.run.id],
       );
       expect(row.rows[0]).toEqual({ status: 'queued', quota_consumed: true });
     } finally {
-      await pool.query('DELETE FROM job_outbox WHERE aggregate_id IN (SELECT id FROM generation_runs WHERE request_key LIKE $1)', [prefix + '%']);
+      await pool.query(
+        'DELETE FROM job_outbox WHERE aggregate_id IN (SELECT id FROM generation_runs WHERE request_key LIKE $1)',
+        [prefix + '%'],
+      );
       await pool.query('DELETE FROM generation_runs WHERE request_key LIKE $1', [prefix + '%']);
-      await pool.query('UPDATE generation_schedule_settings SET timezone = $1, daily_quota = $2, paused = $3 WHERE singleton = true', [previous.timezone, previous.daily_quota, previous.paused]);
+      await pool.query(
+        'UPDATE generation_schedule_settings SET timezone = $1, daily_quota = $2, paused = $3 WHERE singleton = true',
+        [previous.timezone, previous.daily_quota, previous.paused],
+      );
     }
   });
 

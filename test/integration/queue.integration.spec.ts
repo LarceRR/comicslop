@@ -37,7 +37,10 @@ describe('BullMQ Redis integration', () => {
     const queue = new Queue(queueName, { connection });
     let worker: Worker | undefined;
     try {
-      worker = new Worker(queueName, async (job) => ({ doubled: Number(job.data.value) * 2 }), { connection, concurrency: 1 });
+      worker = new Worker(queueName, async (job) => ({ doubled: Number(job.data.value) * 2 }), {
+        connection,
+        concurrency: 1,
+      });
       const firstCompletion = waitForJob(worker, 'stable-first');
       await worker.waitUntilReady();
       await queue.add('integration', { value: 21 }, { jobId: 'stable-first' });
@@ -45,14 +48,26 @@ describe('BullMQ Redis integration', () => {
       await worker.close();
       worker = undefined;
 
-      const restartedWorker = new Worker(queueName, async (job) => ({ doubled: Number(job.data.value) * 2 }), { connection, concurrency: 1 });
+      const restartedWorker = new Worker(
+        queueName,
+        async (job) => ({ doubled: Number(job.data.value) * 2 }),
+        { connection, concurrency: 1 },
+      );
       worker = restartedWorker;
       const secondCompletion = waitForJob(restartedWorker, 'stable-after-restart');
       await restartedWorker.waitUntilReady();
-      const queuedWhileStopped = await queue.add('integration', { value: 7 }, { jobId: 'stable-after-restart' });
+      const queuedWhileStopped = await queue.add(
+        'integration',
+        { value: 7 },
+        { jobId: 'stable-after-restart' },
+      );
       await expect(secondCompletion).resolves.toEqual({ doubled: 14 });
 
-      const duplicate = await queue.add('integration', { value: 999 }, { jobId: 'stable-after-restart' });
+      const duplicate = await queue.add(
+        'integration',
+        { value: 999 },
+        { jobId: 'stable-after-restart' },
+      );
       expect(duplicate.id).toBe(queuedWhileStopped.id);
       expect(await duplicate.getState()).toBe('completed');
     } finally {

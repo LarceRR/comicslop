@@ -46,11 +46,15 @@ export const comicStorySchema = z.object({
   panels: z.array(comicPanelSchema).min(3).max(10),
 });
 
-export const reviewDiagnosticsSchema = z.array(z.object({
-  code: z.string().min(1).max(80),
-  severity: z.enum(['warning', 'blocking']),
-  message: z.string().min(1).max(1000),
-  panelOrder: z.number().int().min(1).max(10).optional(),
-})).max(50);
+export const reviewDiagnosticsSchema = z
+  .array(
+    z.object({
+      code: z.string().min(1).max(80),
+      severity: z.enum(['warning', 'blocking']),
+      message: z.string().min(1).max(1000),
+      panelOrder: z.number().int().min(1).max(10).optional(),
+    }),
+  )
+  .max(50);
 
 export type ComicStoryInput = z.input<typeof comicStorySchema>;

@@ -38,7 +38,6 @@ export interface PublicationResult {
   metadata: Record<string, unknown>;
 }
 
-
 export type PublicationProgressPhase =
   | 'container_created'
   | 'processing'

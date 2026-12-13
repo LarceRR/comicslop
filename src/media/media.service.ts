@@ -1,9 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-  Inject,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Inject } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import type { Pool } from 'pg';
@@ -53,7 +48,11 @@ export function inspectImage(buffer: Buffer): ImageMetadata {
       const marker = buffer[offset + 1] ?? -1;
       const length = buffer.readUInt16BE(offset + 2);
       if (length < 2 || offset + 2 + length > buffer.length) break;
-      if ([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf].includes(marker)) {
+      if (
+        [0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf].includes(
+          marker,
+        )
+      ) {
         const height = buffer.readUInt16BE(offset + 5);
         const width = buffer.readUInt16BE(offset + 7);
         if (!width || !height || width > 10_000 || height > 10_000) {
@@ -87,14 +86,23 @@ export class MediaService {
     }
     let sourceMetadata: sharp.Metadata;
     try {
-      sourceMetadata = await sharp(bytes, { failOn: 'error', limitInputPixels: 100_000_000 }).metadata();
+      sourceMetadata = await sharp(bytes, {
+        failOn: 'error',
+        limitInputPixels: 100_000_000,
+      }).metadata();
     } catch {
       throw new BadRequestException('Image file is invalid or corrupted');
     }
-    if (!['jpeg', 'png'].includes(sourceMetadata.format ?? '') ||
-        !sourceMetadata.width || !sourceMetadata.height ||
-        sourceMetadata.width > 10_000 || sourceMetadata.height > 10_000) {
-      throw new BadRequestException('Only PNG/JPEG images up to 10000 pixels per side are supported');
+    if (
+      !['jpeg', 'png'].includes(sourceMetadata.format ?? '') ||
+      !sourceMetadata.width ||
+      !sourceMetadata.height ||
+      sourceMetadata.width > 10_000 ||
+      sourceMetadata.height > 10_000
+    ) {
+      throw new BadRequestException(
+        'Only PNG/JPEG images up to 10000 pixels per side are supported',
+      );
     }
     try {
       bytes = await sharp(bytes, { failOn: 'error', limitInputPixels: 100_000_000 })
@@ -123,7 +131,7 @@ export class MediaService {
 
     const key = contentId + '/' + randomUUID() + '.' + metadata.extension;
     const intent = await this.database.query<{ id: string }>(
-      "INSERT INTO media_storage_intents (content_item_id, storage_driver, storage_key) VALUES ($1, $2, $3) RETURNING id",
+      'INSERT INTO media_storage_intents (content_item_id, storage_driver, storage_key) VALUES ($1, $2, $3) RETURNING id',
       [contentId, this.storage.driver, key],
     );
     const intentId = intent.rows[0]?.id;
@@ -132,7 +140,10 @@ export class MediaService {
     try {
       stored = await this.storage.put(key, bytes, metadata.mimeType);
     } catch (error) {
-      await this.database.query('UPDATE media_storage_intents SET status = \'deleting\' WHERE id = $1', [intentId]);
+      await this.database.query(
+        "UPDATE media_storage_intents SET status = 'deleting' WHERE id = $1",
+        [intentId],
+      );
       throw error;
     }
     const checksum = createHash('sha256').update(bytes).digest('hex');
@@ -141,14 +152,29 @@ export class MediaService {
       await client.query('BEGIN');
       const inserted = await client.query<MediaAssetRecord>(
         'INSERT INTO media_assets (content_item_id, position, mime_type, width, height, byte_size, checksum_sha256, storage_driver, storage_key) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, content_item_id, position, mime_type, width, height, byte_size, checksum_sha256, storage_driver, storage_key, status',
-        [contentId, position, metadata.mimeType, metadata.width, metadata.height, bytes.length, checksum, stored.driver, stored.key],
+        [
+          contentId,
+          position,
+          metadata.mimeType,
+          metadata.width,
+          metadata.height,
+          bytes.length,
+          checksum,
+          stored.driver,
+          stored.key,
+        ],
       );
       const asset = inserted.rows[0];
       if (!asset) throw new Error('Unable to register uploaded media');
       await client.query('DELETE FROM media_storage_intents WHERE id = $1', [intentId]);
       await client.query(
         'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
-        ['content.slide_added', 'content', contentId, JSON.stringify({ assetId: asset.id, position: asset.position })],
+        [
+          'content.slide_added',
+          'content',
+          contentId,
+          JSON.stringify({ assetId: asset.id, position: asset.position }),
+        ],
       );
       await client.query('COMMIT');
       return {
@@ -163,14 +189,20 @@ export class MediaService {
       };
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
-      await this.database.query('UPDATE media_storage_intents SET status = \'deleting\' WHERE id = $1', [intentId]);
+      await this.database.query(
+        "UPDATE media_storage_intents SET status = 'deleting' WHERE id = $1",
+        [intentId],
+      );
       throw error;
     } finally {
       client.release();
     }
   }
 
-  async duplicateSlides(sourceContentId: string, targetContentId: string): Promise<{ copied: number }> {
+  async duplicateSlides(
+    sourceContentId: string,
+    targetContentId: string,
+  ): Promise<{ copied: number }> {
     const source = await this.database.query<MediaAssetRecord>(
       "SELECT id, content_item_id, position, mime_type, width, height, byte_size, checksum_sha256, storage_driver, storage_key, status FROM media_assets WHERE content_item_id = $1 AND status = 'ready' ORDER BY position ASC",
       [sourceContentId],
@@ -190,8 +222,10 @@ export class MediaService {
 
     try {
       for (const asset of source.rows) {
-        const extension = asset.mime_type === 'image/png' ? 'png' : asset.mime_type === 'image/jpeg' ? 'jpg' : null;
-        if (!extension) throw new BadRequestException('Unsupported source media type: ' + asset.mime_type);
+        const extension =
+          asset.mime_type === 'image/png' ? 'png' : asset.mime_type === 'image/jpeg' ? 'jpg' : null;
+        if (!extension)
+          throw new BadRequestException('Unsupported source media type: ' + asset.mime_type);
         const bytes = await this.storage.get(asset.storage_key, asset.storage_driver);
         const key = targetContentId + '/' + randomUUID() + '.' + extension;
         const driver = this.storage.driver;
@@ -221,7 +255,17 @@ export class MediaService {
           const checksum = createHash('sha256').update(asset.bytes).digest('hex');
           await client.query(
             'INSERT INTO media_assets (content_item_id, position, mime_type, width, height, byte_size, checksum_sha256, storage_driver, storage_key) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
-            [targetContentId, asset.position, asset.mimeType, asset.width, asset.height, asset.bytes.length, checksum, asset.driver, asset.key],
+            [
+              targetContentId,
+              asset.position,
+              asset.mimeType,
+              asset.width,
+              asset.height,
+              asset.bytes.length,
+              checksum,
+              asset.driver,
+              asset.key,
+            ],
           );
           await client.query('DELETE FROM media_storage_intents WHERE id = $1', [asset.intentId]);
         }
@@ -234,18 +278,29 @@ export class MediaService {
         client.release();
       }
     } catch (error) {
-      await Promise.all(pending.map((asset) =>
-        this.database.query("UPDATE media_storage_intents SET status = 'deleting' WHERE id = $1", [asset.intentId])
-          .catch(() => undefined),
-      ));
+      await Promise.all(
+        pending.map((asset) =>
+          this.database
+            .query("UPDATE media_storage_intents SET status = 'deleting' WHERE id = $1", [
+              asset.intentId,
+            ])
+            .catch(() => undefined),
+        ),
+      );
       throw error;
     }
   }
 
   async reorderSlides(contentId: string, assetIds: string[]) {
-    if (!Array.isArray(assetIds) || assetIds.length > 50 || assetIds.some((id) =>
-      typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id),
-    )) {
+    if (
+      !Array.isArray(assetIds) ||
+      assetIds.length > 50 ||
+      assetIds.some(
+        (id) =>
+          typeof id !== 'string' ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id),
+      )
+    ) {
       throw new BadRequestException('assetIds must be an array of up to 50 valid UUIDs');
     }
     if (new Set(assetIds).size !== assetIds.length) {
@@ -255,7 +310,9 @@ export class MediaService {
     const client = await this.database.connect();
     try {
       await client.query('BEGIN');
-      const content = await client.query('SELECT id FROM content_items WHERE id = $1 FOR UPDATE', [contentId]);
+      const content = await client.query('SELECT id FROM content_items WHERE id = $1 FOR UPDATE', [
+        contentId,
+      ]);
       if (!content.rows[0]) throw new NotFoundException('Content item was not found');
 
       const assets = await client.query<{ id: string }>(
@@ -263,12 +320,17 @@ export class MediaService {
         [contentId],
       );
       const currentIds = assets.rows.map((asset) => asset.id);
-      if (currentIds.length !== assetIds.length || currentIds.some((id) => !assetIds.includes(id))) {
-        throw new BadRequestException('assetIds must contain every ready slide for this content exactly once');
+      if (
+        currentIds.length !== assetIds.length ||
+        currentIds.some((id) => !assetIds.includes(id))
+      ) {
+        throw new BadRequestException(
+          'assetIds must contain every ready slide for this content exactly once',
+        );
       }
 
       await client.query(
-        'UPDATE media_assets SET position = position + 50 WHERE content_item_id = $1 AND status = \'ready\'',
+        "UPDATE media_assets SET position = position + 50 WHERE content_item_id = $1 AND status = 'ready'",
         [contentId],
       );
       for (let position = 0; position < assetIds.length; position += 1) {
@@ -297,17 +359,19 @@ export class MediaService {
       'SELECT id, content_item_id, position, mime_type, width, height, byte_size, checksum_sha256, storage_driver, storage_key, status FROM media_assets WHERE content_item_id = $1 ORDER BY position ASC',
       [contentId],
     );
-    return Promise.all(result.rows.map(async (asset) => ({
-      id: asset.id,
-      position: asset.position,
-      mimeType: asset.mime_type,
-      width: asset.width,
-      height: asset.height,
-      byteSize: Number(asset.byte_size),
-      checksumSha256: asset.checksum_sha256,
-      status: asset.status,
-      previewPath: '/api/v1/media/assets/' + asset.id,
-    })));
+    return Promise.all(
+      result.rows.map(async (asset) => ({
+        id: asset.id,
+        position: asset.position,
+        mimeType: asset.mime_type,
+        width: asset.width,
+        height: asset.height,
+        byteSize: Number(asset.byte_size),
+        checksumSha256: asset.checksum_sha256,
+        status: asset.status,
+        previewPath: '/api/v1/media/assets/' + asset.id,
+      })),
+    );
   }
 
   async removeSlide(assetId: string): Promise<void> {
@@ -318,21 +382,34 @@ export class MediaService {
     const asset = result.rows[0];
     if (!asset) throw new NotFoundException('Media asset was not found');
     await this.storage.remove(asset.storage_key, asset.storage_driver);
-    await this.database.query("DELETE FROM media_assets WHERE id = $1 AND status = 'deleting'", [assetId]);
+    await this.database.query("DELETE FROM media_assets WHERE id = $1 AND status = 'deleting'", [
+      assetId,
+    ]);
     await this.database.query(
       'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
-      ['content.slide_removed', 'content', asset.content_item_id, JSON.stringify({ assetId, position: asset.position })],
+      [
+        'content.slide_removed',
+        'content',
+        asset.content_item_id,
+        JSON.stringify({ assetId, position: asset.position }),
+      ],
     );
   }
 
-
   async cleanupAbandonedStorage(): Promise<{ intents: number; deletingAssets: number }> {
-    const intents = await this.database.query<{ id: string; storage_driver: 'local' | 'r2'; storage_key: string }>(
+    const intents = await this.database.query<{
+      id: string;
+      storage_driver: 'local' | 'r2';
+      storage_key: string;
+    }>(
       "SELECT i.id, i.storage_driver, i.storage_key FROM media_storage_intents i WHERE i.status IN ('pending', 'deleting') AND i.created_at < now() - interval '10 minutes' AND NOT EXISTS (SELECT 1 FROM media_assets a WHERE a.storage_key = i.storage_key) ORDER BY i.created_at LIMIT 50",
     );
     let removedIntents = 0;
     for (const intent of intents.rows) {
-      await this.database.query('UPDATE media_storage_intents SET status = \'deleting\' WHERE id = $1', [intent.id]);
+      await this.database.query(
+        "UPDATE media_storage_intents SET status = 'deleting' WHERE id = $1",
+        [intent.id],
+      );
       try {
         await this.storage.remove(intent.storage_key, intent.storage_driver);
         await this.database.query('DELETE FROM media_storage_intents WHERE id = $1', [intent.id]);
@@ -341,14 +418,21 @@ export class MediaService {
         // Preserve the intent so the next worker cycle can retry cleanup.
       }
     }
-    const assets = await this.database.query<{ id: string; storage_driver: 'local' | 'r2'; storage_key: string }>(
+    const assets = await this.database.query<{
+      id: string;
+      storage_driver: 'local' | 'r2';
+      storage_key: string;
+    }>(
       "SELECT id, storage_driver, storage_key FROM media_assets WHERE status = 'deleting' AND updated_at < now() - interval '10 minutes' ORDER BY updated_at LIMIT 50",
     );
     let removedAssets = 0;
     for (const asset of assets.rows) {
       try {
         await this.storage.remove(asset.storage_key, asset.storage_driver);
-        await this.database.query("DELETE FROM media_assets WHERE id = $1 AND status = 'deleting'", [asset.id]);
+        await this.database.query(
+          "DELETE FROM media_assets WHERE id = $1 AND status = 'deleting'",
+          [asset.id],
+        );
         removedAssets += 1;
       } catch {
         // Keep the deleting row for retry; it is no longer served to clients.
@@ -379,7 +463,10 @@ export class MediaService {
     );
     const asset = result.rows[0];
     if (!asset) throw new NotFoundException('Media asset was not found');
-    return { bytes: await this.storage.get(asset.storage_key, asset.storage_driver), mimeType: asset.mime_type };
+    return {
+      bytes: await this.storage.get(asset.storage_key, asset.storage_driver),
+      mimeType: asset.mime_type,
+    };
   }
 
   async getPublicationSlides(contentId: string) {
@@ -387,15 +474,17 @@ export class MediaService {
       "SELECT id, content_item_id, position, mime_type, width, height, byte_size, checksum_sha256, storage_driver, storage_key, status FROM media_assets WHERE content_item_id = $1 AND status = 'ready' ORDER BY position ASC",
       [contentId],
     );
-    return Promise.all(result.rows.map(async (asset) => ({
-      id: asset.id,
-      position: asset.position,
-      mimeType: asset.mime_type,
-      width: asset.width,
-      height: asset.height,
-      byteSize: Number(asset.byte_size),
-      bytes: await this.storage.get(asset.storage_key, asset.storage_driver),
-      publicUrl: await this.storage.publicUrl(asset.id, asset.storage_key, asset.storage_driver),
-    })));
+    return Promise.all(
+      result.rows.map(async (asset) => ({
+        id: asset.id,
+        position: asset.position,
+        mimeType: asset.mime_type,
+        width: asset.width,
+        height: asset.height,
+        byteSize: Number(asset.byte_size),
+        bytes: await this.storage.get(asset.storage_key, asset.storage_driver),
+        publicUrl: await this.storage.publicUrl(asset.id, asset.storage_key, asset.storage_driver),
+      })),
+    );
   }
 }

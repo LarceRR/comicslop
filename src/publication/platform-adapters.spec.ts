@@ -5,7 +5,11 @@ import {
 } from './platform-adapters';
 import type { PublicationProgressEvent, PublicationRequest } from './publication.types';
 
-function response(payload: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
+function response(
+  payload: unknown,
+  status = 200,
+  extraHeaders: Record<string, string> = {},
+): Response {
   return new Response(JSON.stringify(payload), {
     status,
     headers: { 'Content-Type': 'application/json', ...extraHeaders },
@@ -42,13 +46,17 @@ describe('platform publication adapters', () => {
   it('uploads ordered slides and sends one VK community post with a stable GUID', async () => {
     const fetchMock = jest.spyOn(global, 'fetch');
     fetchMock
-      .mockResolvedValueOnce(response({ response: { upload_url: 'https://upload.vk.test/photos' } }))
+      .mockResolvedValueOnce(
+        response({ response: { upload_url: 'https://upload.vk.test/photos' } }),
+      )
       .mockResolvedValueOnce(response({ server: 7, photo: 'uploaded-photo', hash: 'upload-hash' }))
-      .mockResolvedValueOnce(response({ response: [{ id: 501, owner_id: -1234, access_key: 'secret-key' }] }))
+      .mockResolvedValueOnce(
+        response({ response: [{ id: 501, owner_id: -1234, access_key: 'secret-key' }] }),
+      )
       .mockResolvedValueOnce(response({ response: { post_id: 902 } }));
 
     const adapter = new VkPublicationAdapter({
-      get: (key: string) => key === 'VK_API_VERSION' ? '5.199' : undefined,
+      get: (key: string) => (key === 'VK_API_VERSION' ? '5.199' : undefined),
     } as never);
     const result = await adapter.publish(request(), {
       accessToken: 'owner-user-token',
@@ -69,19 +77,25 @@ describe('platform publication adapters', () => {
     expect(wallBody.get('attachments')).toBe('photo-1234_501_secret-key');
   });
 
-
   it('preserves provider Retry-After metadata for rate-limited VK requests', async () => {
     const fetchMock = jest.spyOn(global, 'fetch');
-    fetchMock.mockResolvedValueOnce(response({ error: { error_code: 6, error_msg: 'Too many requests' } }, 429, { 'Retry-After': '3' }));
+    fetchMock.mockResolvedValueOnce(
+      response({ error: { error_code: 6, error_msg: 'Too many requests' } }, 429, {
+        'Retry-After': '3',
+      }),
+    );
     const adapter = new VkPublicationAdapter({ get: () => '5.199' } as never);
-    await expect(adapter.publish(request(), { accessToken: 'owner-user-token', externalId: '1234' }))
-      .rejects.toMatchObject({ kind: 'retryable', retryAfterSeconds: 3 });
+    await expect(
+      adapter.publish(request(), { accessToken: 'owner-user-token', externalId: '1234' }),
+    ).rejects.toMatchObject({ kind: 'retryable', retryAfterSeconds: 3 });
   });
 
   it('marks a VK wall timeout as ambiguous instead of retryable', async () => {
     const fetchMock = jest.spyOn(global, 'fetch');
     fetchMock
-      .mockResolvedValueOnce(response({ response: { upload_url: 'https://upload.vk.test/photos' } }))
+      .mockResolvedValueOnce(
+        response({ response: { upload_url: 'https://upload.vk.test/photos' } }),
+      )
       .mockResolvedValueOnce(response({ server: 7, photo: 'uploaded-photo', hash: 'upload-hash' }))
       .mockResolvedValueOnce(response({ response: [{ id: 501, owner_id: -1234 }] }))
       .mockRejectedValueOnce(new Error('socket closed after request submission'));
@@ -90,10 +104,12 @@ describe('platform publication adapters', () => {
       get: () => '5.199',
     } as never);
 
-    await expect(adapter.publish(request(), {
-      accessToken: 'owner-user-token',
-      externalId: '1234',
-    })).rejects.toMatchObject({ kind: 'ambiguous', providerCode: 'wall_post_timeout' });
+    await expect(
+      adapter.publish(request(), {
+        accessToken: 'owner-user-token',
+        externalId: '1234',
+      }),
+    ).rejects.toMatchObject({ kind: 'ambiguous', providerCode: 'wall_post_timeout' });
   });
 
   it('validates Instagram public media URLs and supported aspect ratios', () => {
@@ -119,12 +135,14 @@ describe('platform publication adapters', () => {
     fetchMock
       .mockResolvedValueOnce(response({ id: 'container-1' }))
       .mockResolvedValueOnce(response({ status_code: 'FINISHED', status: 'Finished' }))
-      .mockResolvedValueOnce(response({ id: 'instagram-post-1', permalink: 'https://instagram.test/p/post-1' }));
+      .mockResolvedValueOnce(
+        response({ id: 'instagram-post-1', permalink: 'https://instagram.test/p/post-1' }),
+      );
 
     jest.useFakeTimers();
 
     const adapter = new InstagramPublicationAdapter({
-      get: (key: string) => key === 'META_GRAPH_API_VERSION' ? 'v27.0' : undefined,
+      get: (key: string) => (key === 'META_GRAPH_API_VERSION' ? 'v27.0' : undefined),
     } as never);
     const pending = adapter.publish(request(), {
       accessToken: 'instagram-owner-token',
@@ -134,16 +152,21 @@ describe('platform publication adapters', () => {
     const result = await pending;
 
     expect(result.externalPostId).toBe('instagram-post-1');
-    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('https://graph.facebook.com/v27.0/17841400000000000/media');
-    expect(String(fetchMock.mock.calls[2]?.[0])).toContain('https://graph.facebook.com/v27.0/17841400000000000/media_publish');
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain(
+      'https://graph.facebook.com/v27.0/17841400000000000/media',
+    );
+    expect(String(fetchMock.mock.calls[2]?.[0])).toContain(
+      'https://graph.facebook.com/v27.0/17841400000000000/media_publish',
+    );
   });
-
 
   it('reports real Meta container states and confirmed completion progress for carousel publishing', async () => {
     const fetchMock = jest.spyOn(global, 'fetch');
     fetchMock
       .mockResolvedValueOnce(response({ id: 'child-1' }))
-      .mockResolvedValueOnce(response({ status_code: 'IN_PROGRESS', status: 'Processing first slide' }))
+      .mockResolvedValueOnce(
+        response({ status_code: 'IN_PROGRESS', status: 'Processing first slide' }),
+      )
       .mockResolvedValueOnce(response({ status_code: 'FINISHED', status: 'First slide is ready' }))
       .mockResolvedValueOnce(response({ id: 'child-2' }))
       .mockResolvedValueOnce(response({ status_code: 'FINISHED', status: 'Second slide is ready' }))
@@ -155,7 +178,7 @@ describe('platform publication adapters', () => {
 
     const events: PublicationProgressEvent[] = [];
     const adapter = new InstagramPublicationAdapter({
-      get: (key: string) => key === 'META_GRAPH_API_VERSION' ? 'v27.0' : undefined,
+      get: (key: string) => (key === 'META_GRAPH_API_VERSION' ? 'v27.0' : undefined),
     } as never);
     const pending = adapter.publish(
       request(2),
@@ -166,13 +189,26 @@ describe('platform publication adapters', () => {
     const result = await pending;
 
     expect(result.externalPostId).toBe('instagram-post-progress');
-    expect(events.some((event) =>
-      event.phase === 'processing' && event.item === 'slide' && event.index === 1 && event.status === 'IN_PROGRESS',
-    )).toBe(true);
-    expect(events.filter((event) => event.phase === 'container_ready').map((event) => event.completedContainers))
-      .toEqual([1, 2, 3]);
-    expect(events.some((event) => event.phase === 'processing' && event.item === 'carousel' && event.status === 'FINISHED'))
-      .toBe(true);
+    expect(
+      events.some(
+        (event) =>
+          event.phase === 'processing' &&
+          event.item === 'slide' &&
+          event.index === 1 &&
+          event.status === 'IN_PROGRESS',
+      ),
+    ).toBe(true);
+    expect(
+      events
+        .filter((event) => event.phase === 'container_ready')
+        .map((event) => event.completedContainers),
+    ).toEqual([1, 2, 3]);
+    expect(
+      events.some(
+        (event) =>
+          event.phase === 'processing' && event.item === 'carousel' && event.status === 'FINISHED',
+      ),
+    ).toBe(true);
     expect(events.at(-2)?.phase).toBe('publishing');
     expect(events.at(-1)?.phase).toBe('published');
   });
@@ -185,12 +221,17 @@ describe('platform publication adapters', () => {
       .mockRejectedValueOnce(new Error('socket closed after publish submission'));
     jest.useFakeTimers();
     const adapter = new InstagramPublicationAdapter({ get: () => 'v27.0' } as never);
-    const pending = adapter.publish(request(), { accessToken: 'instagram-owner-token', externalId: '17841400000000000' });
-    const rejection = expect(pending).rejects.toMatchObject({ kind: 'ambiguous', providerCode: 'transport' });
+    const pending = adapter.publish(request(), {
+      accessToken: 'instagram-owner-token',
+      externalId: '17841400000000000',
+    });
+    const rejection = expect(pending).rejects.toMatchObject({
+      kind: 'ambiguous',
+      providerCode: 'transport',
+    });
     await jest.advanceTimersByTimeAsync(3_000);
     await rejection;
   });
-
 
   it('marks a malformed successful Instagram publish response as ambiguous', async () => {
     const fetchMock = jest.spyOn(global, 'fetch');
@@ -200,8 +241,14 @@ describe('platform publication adapters', () => {
       .mockResolvedValueOnce(new Response('not-json', { status: 200 }));
     jest.useFakeTimers();
     const adapter = new InstagramPublicationAdapter({ get: () => 'v27.0' } as never);
-    const pending = adapter.publish(request(), { accessToken: 'instagram-owner-token', externalId: '17841400000000000' });
-    const rejection = expect(pending).rejects.toMatchObject({ kind: 'ambiguous', providerCode: 'invalid_response' });
+    const pending = adapter.publish(request(), {
+      accessToken: 'instagram-owner-token',
+      externalId: '17841400000000000',
+    });
+    const rejection = expect(pending).rejects.toMatchObject({
+      kind: 'ambiguous',
+      providerCode: 'invalid_response',
+    });
     await jest.advanceTimersByTimeAsync(3_000);
     await rejection;
   });

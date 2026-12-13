@@ -17,7 +17,11 @@ export interface GenerationPromptContext {
 export interface TextGenerationProvider {
   generateStory(brief: string, context?: GenerationPromptContext): Promise<ComicStory>;
   critiqueStory(story: ComicStory, context?: GenerationPromptContext): Promise<ReviewDiagnostic[]>;
-  reviseStory(story: ComicStory, diagnostics: ReviewDiagnostic[], context?: GenerationPromptContext): Promise<ComicStory>;
+  reviseStory(
+    story: ComicStory,
+    diagnostics: ReviewDiagnostic[],
+    context?: GenerationPromptContext,
+  ): Promise<ComicStory>;
 }
 
 export interface ImageGenerationProvider {

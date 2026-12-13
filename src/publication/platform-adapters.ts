@@ -9,10 +9,7 @@ import type {
   PublicationProgressCallback,
   PublicationProgressEvent,
 } from './publication.types';
-import {
-  PublicationAdapterError,
-  type PublicationProvider,
-} from './publication.types';
+import { PublicationAdapterError, type PublicationProvider } from './publication.types';
 
 interface VkApiError {
   error_code?: number;
@@ -74,7 +71,11 @@ function parseRetryAfter(response: Response): number | undefined {
   return Math.max(0, Math.ceil((timestamp - Date.now()) / 1000));
 }
 
-function classifyHttpFailure(status: number, message: string, retryAfterSeconds?: number): PublicationAdapterError {
+function classifyHttpFailure(
+  status: number,
+  message: string,
+  retryAfterSeconds?: number,
+): PublicationAdapterError {
   if (status === 401 || status === 403) {
     return new PublicationAdapterError(message, 'needs_reauth', String(status));
   }
@@ -87,11 +88,20 @@ function classifyHttpFailure(status: number, message: string, retryAfterSeconds?
 async function parseVkResponse<T>(response: Response): Promise<T> {
   let payload: VkResponse<T>;
   try {
-    payload = await response.json() as VkResponse<T>;
+    payload = (await response.json()) as VkResponse<T>;
   } catch {
-    throw classifyHttpFailure(response.status || 502, 'VK returned an invalid response', parseRetryAfter(response));
+    throw classifyHttpFailure(
+      response.status || 502,
+      'VK returned an invalid response',
+      parseRetryAfter(response),
+    );
   }
-  if (!response.ok) throw classifyHttpFailure(response.status, 'VK HTTP ' + String(response.status), parseRetryAfter(response));
+  if (!response.ok)
+    throw classifyHttpFailure(
+      response.status,
+      'VK HTTP ' + String(response.status),
+      parseRetryAfter(response),
+    );
   if (payload.error) {
     const code = payload.error.error_code ?? 0;
     const message = payload.error.error_msg ?? 'VK API error';
@@ -184,14 +194,19 @@ export class VkPublicationAdapter implements PlatformPublicationAdapter {
       if (!this.capabilities.imageMimeTypes.includes(image.mimeType)) {
         issues.push('Unsupported VK image format at slide ' + String(image.position + 1));
       }
-      if (!image.bytes?.length) issues.push('VK image bytes are missing at slide ' + String(image.position + 1));
+      if (!image.bytes?.length)
+        issues.push('VK image bytes are missing at slide ' + String(image.position + 1));
     }
     return issues;
   }
 
-  async publish(request: PublicationRequest, credentials?: PlatformCredentials): Promise<PublicationResult> {
+  async publish(
+    request: PublicationRequest,
+    credentials?: PlatformCredentials,
+  ): Promise<PublicationResult> {
     const accessToken = credentials?.accessToken;
-    if (!accessToken) throw new PublicationAdapterError('VK access token is unavailable', 'needs_reauth');
+    if (!accessToken)
+      throw new PublicationAdapterError('VK access token is unavailable', 'needs_reauth');
     const groupId = credentials.externalId ?? this.config.get<string>('VK_GROUP_ID');
     if (!groupId || !/^\d+$/.test(groupId)) {
       throw new PublicationAdapterError('VK_GROUP_ID must be a numeric community ID', 'permanent');
@@ -209,7 +224,10 @@ export class VkPublicationAdapter implements PlatformPublicationAdapter {
         throw new PublicationAdapterError('VK did not return a photo upload URL', 'retryable');
       }
       if (!media.bytes) {
-        throw new PublicationAdapterError('VK source image is not available in memory', 'permanent');
+        throw new PublicationAdapterError(
+          'VK source image is not available in memory',
+          'permanent',
+        );
       }
 
       let uploadResponse: Response;
@@ -218,7 +236,9 @@ export class VkPublicationAdapter implements PlatformPublicationAdapter {
         form.append(
           'photo',
           new Blob([media.bytes as unknown as BlobPart], { type: media.mimeType }),
-          'comic-slide-' + String(media.position + 1) + (media.mimeType === 'image/png' ? '.png' : '.jpg'),
+          'comic-slide-' +
+            String(media.position + 1) +
+            (media.mimeType === 'image/png' ? '.png' : '.jpg'),
         );
         uploadResponse = await fetch(uploadServer.upload_url, {
           method: 'POST',
@@ -233,7 +253,7 @@ export class VkPublicationAdapter implements PlatformPublicationAdapter {
       }
       let uploaded: VkUploadedPhoto;
       try {
-        uploaded = await uploadResponse.json() as VkUploadedPhoto;
+        uploaded = (await uploadResponse.json()) as VkUploadedPhoto;
       } catch {
         throw new PublicationAdapterError('VK photo upload returned invalid JSON', 'retryable');
       }
@@ -254,11 +274,17 @@ export class VkPublicationAdapter implements PlatformPublicationAdapter {
       );
       const photo = saved[0];
       if (!photo?.id || !photo.owner_id) {
-        throw new PublicationAdapterError('VK did not return the saved photo identifier', 'retryable');
+        throw new PublicationAdapterError(
+          'VK did not return the saved photo identifier',
+          'retryable',
+        );
       }
       attachments.push(
-        'photo' + String(photo.owner_id) + '_' + String(photo.id) +
-        (photo.access_key ? '_' + photo.access_key : ''),
+        'photo' +
+          String(photo.owner_id) +
+          '_' +
+          String(photo.id) +
+          (photo.access_key ? '_' + photo.access_key : ''),
       );
     }
 
@@ -280,9 +306,15 @@ export class VkPublicationAdapter implements PlatformPublicationAdapter {
         signal: AbortSignal.timeout(30_000),
       });
     } catch (error) {
-      throw new PublicationAdapterError(safeProviderMessage(error), 'ambiguous', 'wall_post_timeout', undefined, {
-        guid: request.idempotencyKey,
-      });
+      throw new PublicationAdapterError(
+        safeProviderMessage(error),
+        'ambiguous',
+        'wall_post_timeout',
+        undefined,
+        {
+          guid: request.idempotencyKey,
+        },
+      );
     }
     let result: VkWallPost;
     try {
@@ -304,9 +336,15 @@ export class VkPublicationAdapter implements PlatformPublicationAdapter {
       throw error;
     }
     if (!result.post_id) {
-      throw new PublicationAdapterError('VK wall.post did not return post_id', 'ambiguous', 'missing_post_id', undefined, {
-        guid: request.idempotencyKey,
-      });
+      throw new PublicationAdapterError(
+        'VK wall.post did not return post_id',
+        'ambiguous',
+        'missing_post_id',
+        undefined,
+        {
+          guid: request.idempotencyKey,
+        },
+      );
     }
     return {
       externalPostId: String(result.post_id),
@@ -365,7 +403,10 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
       }
       const ratio = image.width / image.height;
       if (ratio < 0.8 || ratio > 1.91) {
-        issues.push('Instagram image aspect ratio is outside the supported 4:5–1.91:1 range at slide ' + String(image.position + 1));
+        issues.push(
+          'Instagram image aspect ratio is outside the supported 4:5–1.91:1 range at slide ' +
+            String(image.position + 1),
+        );
       }
     }
     return issues;
@@ -377,11 +418,13 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
     onProgress?: PublicationProgressCallback,
   ): Promise<PublicationResult> {
     const accessToken = credentials?.accessToken;
-    if (!accessToken) throw new PublicationAdapterError('Instagram access token is unavailable', 'needs_reauth');
+    if (!accessToken)
+      throw new PublicationAdapterError('Instagram access token is unavailable', 'needs_reauth');
     const accountId = credentials.externalId;
-    if (!accountId) throw new PublicationAdapterError('Connected Instagram account ID is missing', 'permanent');
-    const baseUrl = 'https://graph.facebook.com/' +
-      this.config.get<string>('META_GRAPH_API_VERSION', 'v27.0');
+    if (!accountId)
+      throw new PublicationAdapterError('Connected Instagram account ID is missing', 'permanent');
+    const baseUrl =
+      'https://graph.facebook.com/' + this.config.get<string>('META_GRAPH_API_VERSION', 'v27.0');
     const orderedMedia = request.media.slice().sort((a, b) => a.position - b.position);
     const totalMedia = orderedMedia.length;
     const isCarousel = totalMedia > 1;
@@ -394,7 +437,11 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
         // Progress reporting must never interrupt a provider publication.
       }
     };
-    const reportProcessing = (item: 'slide' | 'carousel' | 'single', index: number, containerId: string) =>
+    const reportProcessing = (
+      item: 'slide' | 'carousel' | 'single',
+      index: number,
+      containerId: string,
+    ) =>
       this.waitForContainer(baseUrl, containerId, accessToken, (status) => {
         report({
           phase: 'processing',
@@ -461,7 +508,11 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
     const childIds: string[] = [];
     for (let index = 0; index < orderedMedia.length; index += 1) {
       const image = orderedMedia[index];
-      if (!image) throw new PublicationAdapterError('Instagram slide is missing at position ' + String(index + 1), 'permanent');
+      if (!image)
+        throw new PublicationAdapterError(
+          'Instagram slide is missing at position ' + String(index + 1),
+          'permanent',
+        );
       const childId = await this.createContainer(baseUrl, accountId, accessToken, {
         image_url: image.publicUrl,
         is_carousel_item: 'true',
@@ -533,7 +584,11 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
       externalPostId: published.id,
       permalink: published.permalink ?? null,
       publishedAt: new Date().toISOString(),
-      metadata: { containerId: carouselId, childContainerIds: childIds, mediaCount: childIds.length },
+      metadata: {
+        containerId: carouselId,
+        childContainerIds: childIds,
+        mediaCount: childIds.length,
+      },
     };
   }
 
@@ -549,7 +604,8 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
       'POST',
       form,
     );
-    if (!result.id) throw new PublicationAdapterError('Instagram did not return a container ID', 'retryable');
+    if (!result.id)
+      throw new PublicationAdapterError('Instagram did not return a container ID', 'retryable');
     return result.id;
   }
 
@@ -570,10 +626,17 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
       onStatus?.(status);
       if (status === 'FINISHED') return;
       if (status === 'ERROR' || status === 'EXPIRED') {
-        throw new PublicationAdapterError(result.status ?? 'Instagram media container failed', 'permanent', status);
+        throw new PublicationAdapterError(
+          result.status ?? 'Instagram media container failed',
+          'permanent',
+          status,
+        );
       }
     }
-    throw new PublicationAdapterError('Instagram media processing timed out before publish', 'retryable');
+    throw new PublicationAdapterError(
+      'Instagram media processing timed out before publish',
+      'retryable',
+    );
   }
 
   private async publishContainer(
@@ -594,7 +657,9 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
       if (
         error instanceof PublicationAdapterError &&
         error.kind === 'retryable' &&
-        (error.providerCode === 'transport' || error.providerCode === 'invalid_response' || Number(error.providerCode) >= 500)
+        (error.providerCode === 'transport' ||
+          error.providerCode === 'invalid_response' ||
+          Number(error.providerCode) >= 500)
       ) {
         throw new PublicationAdapterError(
           error.message,
@@ -607,9 +672,15 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
       throw error;
     }
     if (!published.id) {
-      throw new PublicationAdapterError('Instagram media_publish did not return a media ID', 'ambiguous', 'missing_media_id', undefined, {
-        containerId,
-      });
+      throw new PublicationAdapterError(
+        'Instagram media_publish did not return a media ID',
+        'ambiguous',
+        'missing_media_id',
+        undefined,
+        {
+          containerId,
+        },
+      );
     }
     return { id: published.id, permalink: published.permalink };
   }
@@ -632,7 +703,7 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
     }
     let payload: InstagramApiResponse;
     try {
-      payload = await response.json() as InstagramApiResponse;
+      payload = (await response.json()) as InstagramApiResponse;
     } catch {
       const ambiguousResponse = response.ok || response.status >= 500;
       throw new PublicationAdapterError(
@@ -648,9 +719,20 @@ export class InstagramPublicationAdapter implements PlatformPublicationAdapter {
       if (code === 190 || response.status === 401 || response.status === 403) {
         throw new PublicationAdapterError(message, 'needs_reauth', String(code ?? response.status));
       }
-      if (code === 4 || code === 17 || code === 32 || code === 80002 ||
-          response.status === 429 || response.status >= 500) {
-        throw new PublicationAdapterError(message, 'retryable', String(code ?? response.status), parseRetryAfter(response));
+      if (
+        code === 4 ||
+        code === 17 ||
+        code === 32 ||
+        code === 80002 ||
+        response.status === 429 ||
+        response.status >= 500
+      ) {
+        throw new PublicationAdapterError(
+          message,
+          'retryable',
+          String(code ?? response.status),
+          parseRetryAfter(response),
+        );
       }
       throw new PublicationAdapterError(message, 'permanent', String(code ?? response.status));
     }

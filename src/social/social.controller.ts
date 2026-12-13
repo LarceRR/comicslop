@@ -1,4 +1,16 @@
-import { BadRequestException, Controller, Delete, Get, Inject, Param, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  Delete,
+  Get,
+  Inject,
+  Param,
+  Post,
+  Query,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
 import type { Response } from 'express';
 import { OwnerSessionGuard } from '../owner/owner-session.guard';
 import type { OwnerRequest } from '../owner/owner-session.guard';
@@ -8,7 +20,9 @@ import type { SocialProvider } from './social-connections.service';
 @Controller('connections')
 @UseGuards(OwnerSessionGuard)
 export class SocialController {
-  constructor(@Inject(SocialConnectionsService) private readonly connections: SocialConnectionsService) {}
+  constructor(
+    @Inject(SocialConnectionsService) private readonly connections: SocialConnectionsService,
+  ) {}
 
   @Get()
   list() {
@@ -21,7 +35,11 @@ export class SocialController {
     @Req() request: OwnerRequest,
     @Query('replace') replace: string | undefined,
   ) {
-    return this.connections.startOAuth(provider, request.ownerSessionHash as string, replace === 'true');
+    return this.connections.startOAuth(
+      provider,
+      request.ownerSessionHash as string,
+      replace === 'true',
+    );
   }
 
   @Get(':provider/oauth/callback')

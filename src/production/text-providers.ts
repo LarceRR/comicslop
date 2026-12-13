@@ -34,7 +34,8 @@ const STORY_INSTRUCTIONS = [
 const CRITIQUE_INSTRUCTIONS =
   'Review comic continuity. Return JSON with a diagnostics array; each diagnostic has code, severity (warning or blocking), message, and optional panelOrder. Focus on causal continuity, motivations, intermediate actions, spatial/time transitions, object continuity, consent/social boundaries and character reactions. Do not flag stylistic preferences.';
 const REVISION_INSTRUCTIONS =
-  STORY_INSTRUCTIONS + ' Revise the supplied story to resolve every blocking diagnostic while preserving its premise and characters.';
+  STORY_INSTRUCTIONS +
+  ' Revise the supplied story to resolve every blocking diagnostic while preserving its premise and characters.';
 
 interface ActivePromptRow {
   prompt_id: string;
@@ -69,7 +70,7 @@ async function startPromptExecution(
   context?: GenerationPromptContext,
 ): Promise<string> {
   const result = await database.query<{ id: string }>(
-    "INSERT INTO prompt_executions (prompt_id, version_id, generation_run_id, actual_prompt, model, input_variables, parameters, result_reference) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8) RETURNING id",
+    'INSERT INTO prompt_executions (prompt_id, version_id, generation_run_id, actual_prompt, model, input_variables, parameters, result_reference) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8) RETURNING id',
     [
       prompt.prompt_id,
       prompt.version_id,
@@ -119,7 +120,8 @@ function extractJson(content: string): unknown {
 
 function outputText(output: unknown): string {
   if (typeof output === 'string') return output;
-  if (Array.isArray(output) && output.every((part) => typeof part === 'string')) return output.join('');
+  if (Array.isArray(output) && output.every((part) => typeof part === 'string'))
+    return output.join('');
   throw new Error('Replicate text model returned an unexpected output shape');
 }
 
@@ -132,12 +134,29 @@ export class ReplicateTextGenerationProvider implements TextGenerationProvider {
   ) {}
 
   async generateStory(brief: string, context?: GenerationPromptContext): Promise<ComicStory> {
-    const content = await this.complete('Story generation', STORY_INSTRUCTIONS, 'Comic brief:\n' + brief, 4096, { brief }, context);
+    const content = await this.complete(
+      'Story generation',
+      STORY_INSTRUCTIONS,
+      'Comic brief:\n' + brief,
+      4096,
+      { brief },
+      context,
+    );
     return comicStorySchema.parse(extractJson(content));
   }
 
-  async critiqueStory(story: ComicStory, context?: GenerationPromptContext): Promise<ReviewDiagnostic[]> {
-    const content = await this.complete('Story critique', CRITIQUE_INSTRUCTIONS, JSON.stringify(story), 2048, { story }, context);
+  async critiqueStory(
+    story: ComicStory,
+    context?: GenerationPromptContext,
+  ): Promise<ReviewDiagnostic[]> {
+    const content = await this.complete(
+      'Story critique',
+      CRITIQUE_INSTRUCTIONS,
+      JSON.stringify(story),
+      2048,
+      { story },
+      context,
+    );
     const value = extractJson(content);
     if (typeof value !== 'object' || value === null || !('diagnostics' in value)) {
       throw new Error('Replicate critic returned no diagnostics array');
@@ -169,14 +188,33 @@ export class ReplicateTextGenerationProvider implements TextGenerationProvider {
     variables: Record<string, unknown>,
     context?: GenerationPromptContext,
   ): Promise<string> {
-    const defaultModel = this.config.get<string>('REPLICATE_TEXT_MODEL', 'ibm-granite/granite-3.1-8b-instruct');
+    const defaultModel = this.config.get<string>(
+      'REPLICATE_TEXT_MODEL',
+      'ibm-granite/granite-3.1-8b-instruct',
+    );
     const template = await activePrompt(this.database, category);
-    const systemPrompt = template ? renderTemplate(template.prompt_text, variables) : fallbackInstructions;
+    const systemPrompt = template
+      ? renderTemplate(template.prompt_text, variables)
+      : fallbackInstructions;
     const model = (template?.model?.trim() || defaultModel) as Parameters<Replicate['run']>[0];
-    const parameters = { temperature: 0.6, max_tokens: maxTokens, min_tokens: 0, top_p: 0.9, top_k: 50 };
+    const parameters = {
+      temperature: 0.6,
+      max_tokens: maxTokens,
+      min_tokens: 0,
+      top_p: 0.9,
+      top_k: 50,
+    };
     const actualPrompt = 'SYSTEM:\n' + systemPrompt + '\n\nUSER:\n' + prompt;
     const executionId = template
-      ? await startPromptExecution(this.database, template, model, actualPrompt, variables, parameters, context)
+      ? await startPromptExecution(
+          this.database,
+          template,
+          model,
+          actualPrompt,
+          variables,
+          parameters,
+          context,
+        )
       : undefined;
     const startedAt = Date.now();
     try {
@@ -195,7 +233,10 @@ export class ReplicateTextGenerationProvider implements TextGenerationProvider {
   private getClient(): Replicate {
     if (this.client) return this.client;
     const token = this.config.get<string>('REPLICATE_API_TOKEN');
-    if (!token) throw new ServiceUnavailableException('REPLICATE_API_TOKEN is required to generate comic text. Add it to the application environment.');
+    if (!token)
+      throw new ServiceUnavailableException(
+        'REPLICATE_API_TOKEN is required to generate comic text. Add it to the application environment.',
+      );
     this.client = new Replicate({ auth: token });
     return this.client;
   }
@@ -212,14 +253,31 @@ export class ReplicateImageGenerationProvider implements ImageGenerationProvider
   async generateImage(prompt: string, context?: GenerationPromptContext): Promise<GeneratedImage> {
     const defaultModel = this.config.get<string>('REPLICATE_IMAGE_MODEL', 'kwaivgi/kling-v4-image');
     const template = await activePrompt(this.database, 'Image generation');
-    const imagePrompt = template ? renderTemplate(template.prompt_text, { image_prompt: prompt }) : prompt;
-    const finalPrompt = imagePrompt.includes(prompt) ? imagePrompt : imagePrompt + '\n\nVisual prompt: ' + prompt;
+    const imagePrompt = template
+      ? renderTemplate(template.prompt_text, { image_prompt: prompt })
+      : prompt;
+    const finalPrompt = imagePrompt.includes(prompt)
+      ? imagePrompt
+      : imagePrompt + '\n\nVisual prompt: ' + prompt;
     const model = (template?.model?.trim() || defaultModel) as Parameters<Replicate['run']>[0];
     const resolution = this.config.get<'2k'>('REPLICATE_IMAGE_RESOLUTION', '2k');
     const aspectRatio = this.config.get<string>('REPLICATE_IMAGE_ASPECT_RATIO', 'auto');
-    const parameters = { result_type: 'single', num_images: 1, resolution, aspect_ratio: aspectRatio };
+    const parameters = {
+      result_type: 'single',
+      num_images: 1,
+      resolution,
+      aspect_ratio: aspectRatio,
+    };
     const executionId = template
-      ? await startPromptExecution(this.database, template, model, finalPrompt, { image_prompt: prompt }, parameters, context)
+      ? await startPromptExecution(
+          this.database,
+          template,
+          model,
+          finalPrompt,
+          { image_prompt: prompt },
+          parameters,
+          context,
+        )
       : undefined;
     const startedAt = Date.now();
     try {
@@ -228,7 +286,12 @@ export class ReplicateImageGenerationProvider implements ImageGenerationProvider
         wait: { mode: 'block', interval: 1_000, timeout: 300_000 },
       });
       const first = Array.isArray(output) ? output[0] : output;
-      if (typeof first !== 'object' || first === null || !('blob' in first) || typeof first.blob !== 'function') {
+      if (
+        typeof first !== 'object' ||
+        first === null ||
+        !('blob' in first) ||
+        typeof first.blob !== 'function'
+      ) {
         throw new Error('Kling returned no downloadable image file');
       }
       const blob = await first.blob();
@@ -245,7 +308,10 @@ export class ReplicateImageGenerationProvider implements ImageGenerationProvider
   private getClient(): Replicate {
     if (this.client) return this.client;
     const token = this.config.get<string>('REPLICATE_API_TOKEN');
-    if (!token) throw new ServiceUnavailableException('REPLICATE_API_TOKEN is required to generate comic images. Add it to the application environment.');
+    if (!token)
+      throw new ServiceUnavailableException(
+        'REPLICATE_API_TOKEN is required to generate comic images. Add it to the application environment.',
+      );
     this.client = new Replicate({ auth: token });
     return this.client;
   }

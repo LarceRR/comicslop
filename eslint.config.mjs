@@ -5,7 +5,13 @@ import prettier from 'eslint-config-prettier';
 
 export default [
   {
-    ignores: ['dist/**', 'apps/web/dist/**', 'coverage/**', 'node_modules/**', 'apps/web/tsconfig.tsbuildinfo'],
+    ignores: [
+      'dist/**',
+      'apps/web/dist/**',
+      'coverage/**',
+      'node_modules/**',
+      'apps/web/tsconfig.tsbuildinfo',
+    ],
   },
   eslint.configs.recommended,
   {

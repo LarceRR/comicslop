@@ -14,10 +14,7 @@ import { DATABASE_POOL } from '../infrastructure/database/database.constants';
 import { MediaService } from '../media/media.service';
 import { PublicationService } from '../publication/publication.service';
 import { comicStorySchema } from './story.schema';
-import {
-  IMAGE_GENERATION_PROVIDER,
-  TEXT_GENERATION_PROVIDER,
-} from './production.types';
+import { IMAGE_GENERATION_PROVIDER, TEXT_GENERATION_PROVIDER } from './production.types';
 import type {
   ComicStory,
   ImageGenerationProvider,
@@ -68,11 +65,7 @@ function localDateKey(date: Date, timezone: string): string {
     throw new BadRequestException('OWNER_TIMEZONE must be a valid IANA timezone');
   }
   const values = new Map(parts.map((part) => [part.type, part.value]));
-  return [
-    values.get('year'),
-    values.get('month'),
-    values.get('day'),
-  ].join('-');
+  return [values.get('year'), values.get('month'), values.get('day')].join('-');
 }
 
 function isRetryableGenerationFailure(error: unknown): boolean {
@@ -82,10 +75,14 @@ function isRetryableGenerationFailure(error: unknown): boolean {
   }
   if (!(error instanceof Error)) return false;
   const message = error.message.toLowerCase();
-  return error.name === 'AbortError' ||
+  return (
+    error.name === 'AbortError' ||
     error.name === 'TimeoutError' ||
     error.name === 'TypeError' ||
-    /fetch failed|network|socket|econnreset|etimedout|timed out|(?:http|status)\s*429|\b5\d\d\b/.test(message);
+    /fetch failed|network|socket|econnreset|etimedout|timed out|(?:http|status)\s*429|\b5\d\d\b/.test(
+      message,
+    )
+  );
 }
 
 function safeErrorMessage(error: unknown): string {
@@ -113,7 +110,11 @@ export class ProductionService {
     if (typeof brief !== 'string' || brief.trim().length < 10 || brief.trim().length > 5000) {
       throw new BadRequestException('Comic brief must contain between 10 and 5000 characters');
     }
-    if (!idempotencyKey || idempotencyKey.length > 200 || !/^[a-zA-Z0-9._:-]+$/.test(idempotencyKey)) {
+    if (
+      !idempotencyKey ||
+      idempotencyKey.length > 200 ||
+      !/^[a-zA-Z0-9._:-]+$/.test(idempotencyKey)
+    ) {
       throw new BadRequestException('A valid Idempotency-Key header is required');
     }
 
@@ -135,7 +136,9 @@ export class ProductionService {
       );
       if (existing.rows[0]) {
         if (existing.rows[0].brief !== brief.trim()) {
-          throw new ConflictException('Idempotency-Key was already used with a different comic brief');
+          throw new ConflictException(
+            'Idempotency-Key was already used with a different comic brief',
+          );
         }
         await client.query('COMMIT');
         return { skipped: false, reused: true, run: this.serializeRun(existing.rows[0]) };
@@ -147,17 +150,25 @@ export class ProductionService {
       );
       const used = Number(count.rows[0]?.used ?? 0);
       if (used >= settings.daily_quota) {
-        throw new HttpException({
-          message: 'Daily comic generation quota reached',
-          quotaDate,
-          quota: settings.daily_quota,
-          used,
-        }, HttpStatus.TOO_MANY_REQUESTS);
+        throw new HttpException(
+          {
+            message: 'Daily comic generation quota reached',
+            quotaDate,
+            quota: settings.daily_quota,
+            used,
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
       }
 
       const inserted = await client.query<GenerationRunRow>(
         "INSERT INTO generation_runs (request_key, quota_date, quota_consumed, status, current_stage, brief, input) VALUES ($1, $2, true, 'queued', 'queued', $3, $4::jsonb) RETURNING id, request_key, quota_date, quota_consumed, status, current_stage, brief, story, diagnostics, error_message, retry_count, next_retry_at, created_at, started_at, completed_at, updated_at",
-        [idempotencyKey, quotaDate, brief.trim(), JSON.stringify({ source: scheduled ? 'schedule' : 'manual' })],
+        [
+          idempotencyKey,
+          quotaDate,
+          brief.trim(),
+          JSON.stringify({ source: scheduled ? 'schedule' : 'manual' }),
+        ],
       );
       const run = inserted.rows[0];
       if (!run) throw new Error('Unable to create generation run');
@@ -168,7 +179,12 @@ export class ProductionService {
       );
       await client.query(
         'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
-        ['generation.created', 'generation_run', run.id, JSON.stringify({ status: 'queued', source: scheduled ? 'schedule' : 'manual' })],
+        [
+          'generation.created',
+          'generation_run',
+          run.id,
+          JSON.stringify({ status: 'queued', source: scheduled ? 'schedule' : 'manual' }),
+        ],
       );
       await client.query('COMMIT');
       return {
@@ -241,8 +257,10 @@ export class ProductionService {
       ...this.serializeRun(run),
       stages: stages.rows.map((stage) => ({
         ...stage,
-        started_at: stage.started_at instanceof Date ? stage.started_at.toISOString() : stage.started_at,
-        finished_at: stage.finished_at instanceof Date ? stage.finished_at.toISOString() : stage.finished_at,
+        started_at:
+          stage.started_at instanceof Date ? stage.started_at.toISOString() : stage.started_at,
+        finished_at:
+          stage.finished_at instanceof Date ? stage.finished_at.toISOString() : stage.finished_at,
       })),
     };
   }
@@ -270,7 +288,12 @@ export class ProductionService {
       );
       await client.query(
         'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
-        ['generation.updated', 'generation_run', runId, JSON.stringify({ status: 'queued', action: 'retry' })],
+        [
+          'generation.updated',
+          'generation_run',
+          runId,
+          JSON.stringify({ status: 'queued', action: 'retry' }),
+        ],
       );
       await client.query('COMMIT');
       return { queued: true, runId };
@@ -313,12 +336,11 @@ export class ProductionService {
     try {
       let story = run.story ? comicStorySchema.parse(run.story) : null;
       if (!story) {
-        story = await this.runStage(
-          run.id,
-          'story_draft',
-          'replicate',
-          { brief: run.brief },
-          () => this.textProvider.generateStory(run.brief, { generationRunId: run.id, stage: 'story_draft' }),
+        story = await this.runStage(run.id, 'story_draft', 'replicate', { brief: run.brief }, () =>
+          this.textProvider.generateStory(run.brief, {
+            generationRunId: run.id,
+            stage: 'story_draft',
+          }),
         );
         await this.saveStory(run.id, story, []);
       }
@@ -330,7 +352,10 @@ export class ProductionService {
         { storyTitle: story.title },
         async () => {
           const deterministic = this.quality.evaluate(story as ComicStory);
-          const modelReview = await this.textProvider.critiqueStory(story as ComicStory, { generationRunId: run.id, stage: 'story_critique' });
+          const modelReview = await this.textProvider.critiqueStory(story as ComicStory, {
+            generationRunId: run.id,
+            stage: 'story_critique',
+          });
           return this.combineDiagnostics(deterministic, modelReview);
         },
       );
@@ -343,7 +368,11 @@ export class ProductionService {
           'story_revision',
           'replicate',
           { diagnostics: finalDiagnostics },
-          () => this.textProvider.reviseStory(finalStory, finalDiagnostics, { generationRunId: run.id, stage: 'story_revision' }),
+          () =>
+            this.textProvider.reviseStory(finalStory, finalDiagnostics, {
+              generationRunId: run.id,
+              stage: 'story_revision',
+            }),
         );
         finalStory = revised;
         finalDiagnostics = await this.runStage(
@@ -351,10 +380,14 @@ export class ProductionService {
           'story_recheck',
           'replicate',
           { storyTitle: finalStory.title },
-          async () => this.combineDiagnostics(
-            this.quality.evaluate(finalStory),
-            await this.textProvider.critiqueStory(finalStory, { generationRunId: run.id, stage: 'story_recheck' }),
-          ),
+          async () =>
+            this.combineDiagnostics(
+              this.quality.evaluate(finalStory),
+              await this.textProvider.critiqueStory(finalStory, {
+                generationRunId: run.id,
+                stage: 'story_recheck',
+              }),
+            ),
         );
         await this.saveStory(run.id, finalStory, finalDiagnostics);
       }
@@ -369,7 +402,13 @@ export class ProductionService {
 
       const contentResult = await this.database.query<{ id: string }>(
         "INSERT INTO content_items (generation_run_id, title, caption, story, quality_report, status) VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, 'draft') ON CONFLICT (generation_run_id) DO UPDATE SET title = EXCLUDED.title, caption = EXCLUDED.caption, story = EXCLUDED.story, quality_report = EXCLUDED.quality_report, updated_at = now() RETURNING id",
-        [run.id, finalStory.title, finalStory.caption, JSON.stringify(finalStory), JSON.stringify({ diagnostics: finalDiagnostics })],
+        [
+          run.id,
+          finalStory.title,
+          finalStory.caption,
+          JSON.stringify(finalStory),
+          JSON.stringify({ diagnostics: finalDiagnostics }),
+        ],
       );
       const contentId = contentResult.rows[0]?.id;
       if (!contentId) throw new Error('Unable to create the content item');
@@ -386,7 +425,10 @@ export class ProductionService {
           for (const panel of orderedPanels) {
             const position = panel.order - 1;
             if (positions.has(position)) continue;
-            const generated = await this.imageProvider.generateImage(panel.imagePrompt, { generationRunId: run.id, stage: 'image_generation' });
+            const generated = await this.imageProvider.generateImage(panel.imagePrompt, {
+              generationRunId: run.id,
+              stage: 'image_generation',
+            });
             await this.media.addSlide(contentId, position, generated.bytes.toString('base64'));
             positions.add(position);
           }
@@ -402,11 +444,18 @@ export class ProductionService {
         async () => {
           const slides = await this.media.listSlides(contentId);
           const actualPositions = slides.map((slide) => slide.position).sort((a, b) => a - b);
-          const expectedPositions = finalStory.panels.slice().sort((a, b) => a.order - b.order).map((panel) => panel.order - 1);
+          const expectedPositions = finalStory.panels
+            .slice()
+            .sort((a, b) => a.order - b.order)
+            .map((panel) => panel.order - 1);
           if (JSON.stringify(actualPositions) !== JSON.stringify(expectedPositions)) {
-            throw new Error('Visual QA failed: generated media does not match the ordered story panels');
+            throw new Error(
+              'Visual QA failed: generated media does not match the ordered story panels',
+            );
           }
-          if (slides.some((slide) => slide.width <= 0 || slide.height <= 0 || slide.byteSize <= 0)) {
+          if (
+            slides.some((slide) => slide.width <= 0 || slide.height <= 0 || slide.byteSize <= 0)
+          ) {
             throw new Error('Visual QA failed: an image has invalid dimensions or size');
           }
           return { slideCount: slides.length, complete: true };
@@ -417,12 +466,8 @@ export class ProductionService {
         "UPDATE content_items SET status = 'ready', quality_report = $2::jsonb, updated_at = now() WHERE id = $1",
         [contentId, JSON.stringify({ diagnostics: finalDiagnostics, visual: visualReport })],
       );
-      await this.runStage(
-        run.id,
-        'distribution',
-        'internal',
-        { contentId },
-        () => this.publication.createForContent(contentId),
+      await this.runStage(run.id, 'distribution', 'internal', { contentId }, () =>
+        this.publication.createForContent(contentId),
       );
       await this.database.query(
         "UPDATE generation_runs SET status = 'ready', current_stage = 'completed', story = $2::jsonb, diagnostics = $3::jsonb, completed_at = now(), updated_at = now(), error_message = NULL WHERE id = $1",
@@ -430,20 +475,33 @@ export class ProductionService {
       );
       await this.database.query(
         'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
-        ['generation.completed', 'generation_run', run.id, JSON.stringify({ title: finalStory.title, contentId })],
+        [
+          'generation.completed',
+          'generation_run',
+          run.id,
+          JSON.stringify({ title: finalStory.title, contentId }),
+        ],
       );
     } catch (error) {
       const message = safeErrorMessage(error);
       const retryable = isRetryableGenerationFailure(error);
-      const exponentialSeconds = Math.min(15 * 60, 15 * (2 ** run.retry_count));
-      const delaySeconds = Math.min(15 * 60, exponentialSeconds + randomInt(0, Math.max(1, Math.ceil(exponentialSeconds * 0.25))));
+      const exponentialSeconds = Math.min(15 * 60, 15 * 2 ** run.retry_count);
+      const delaySeconds = Math.min(
+        15 * 60,
+        exponentialSeconds + randomInt(0, Math.max(1, Math.ceil(exponentialSeconds * 0.25))),
+      );
       await this.database.query(
         "UPDATE generation_runs SET status = 'failed', retry_count = CASE WHEN $2::boolean AND retry_count < 3 THEN retry_count + 1 ELSE retry_count END, next_retry_at = CASE WHEN $2::boolean AND retry_count < 3 THEN now() + ($3::text || ' seconds')::interval ELSE NULL END, error_message = $4, updated_at = now() WHERE id = $1",
         [run.id, retryable, String(delaySeconds), message],
       );
       await this.database.query(
         'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
-        ['generation.failed', 'generation_run', run.id, JSON.stringify({ error: message, retryable })],
+        [
+          'generation.failed',
+          'generation_run',
+          run.id,
+          JSON.stringify({ error: message, retryable }),
+        ],
       );
       throw error;
     }
@@ -484,7 +542,7 @@ export class ProductionService {
     );
     const attempt = Number(attemptResult.rows[0]?.attempt ?? 1);
     await this.database.query(
-      'UPDATE generation_runs SET current_stage = $2, updated_at = now() WHERE id = $1 AND status = \'running\'',
+      "UPDATE generation_runs SET current_stage = $2, updated_at = now() WHERE id = $1 AND status = 'running'",
       [runId, stage],
     );
     const inserted = await this.database.query<{ id: string }>(
@@ -505,7 +563,12 @@ export class ProductionService {
       );
       await this.database.query(
         'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
-        ['generation.updated', 'generation_run', runId, JSON.stringify({ stage, status: 'completed', output: this.stageOutput(output) })],
+        [
+          'generation.updated',
+          'generation_run',
+          runId,
+          JSON.stringify({ stage, status: 'completed', output: this.stageOutput(output) }),
+        ],
       );
       return output;
     } catch (error) {
@@ -515,7 +578,12 @@ export class ProductionService {
       );
       await this.database.query(
         'INSERT INTO audit_events (event_type, subject_type, subject_id, metadata) VALUES ($1,$2,$3,$4::jsonb)',
-        ['generation.updated', 'generation_run', runId, JSON.stringify({ stage, status: 'failed', error: safeErrorMessage(error) })],
+        [
+          'generation.updated',
+          'generation_run',
+          runId,
+          JSON.stringify({ stage, status: 'failed', error: safeErrorMessage(error) }),
+        ],
       );
       throw error;
     }

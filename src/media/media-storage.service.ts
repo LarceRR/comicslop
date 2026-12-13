@@ -1,8 +1,4 @@
-import {
-  Inject,
-  Injectable,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -22,8 +18,9 @@ function hmac(key: Buffer, value: string): Buffer {
 }
 
 function awsEncode(value: string): string {
-  return encodeURIComponent(value).replace(/[!'()*]/g, (character) =>
-    '%' + character.charCodeAt(0).toString(16).toUpperCase(),
+  return encodeURIComponent(value).replace(
+    /[!'()*]/g,
+    (character) => '%' + character.charCodeAt(0).toString(16).toUpperCase(),
   );
 }
 
@@ -107,7 +104,15 @@ export class MediaStorageService {
       const expires = Math.floor(Date.now() / 1000) + 48 * 60 * 60;
       const signature = this.signLocalUrl(assetId, expires);
       const base = publicBase.replace(/\/$/, '');
-      return base + '/media/public/' + assetId + '?expires=' + String(expires) + '&signature=' + signature;
+      return (
+        base +
+        '/media/public/' +
+        assetId +
+        '?expires=' +
+        String(expires) +
+        '&signature=' +
+        signature
+      );
     }
     if (driver === 'r2') return this.presignedGetUrl(key, 72 * 60 * 60);
     throw new ServiceUnavailableException(
@@ -116,8 +121,12 @@ export class MediaStorageService {
   }
 
   verifyLocalUrl(assetId: string, expires: number, signature: string): boolean {
-    if (!Number.isSafeInteger(expires) || expires <= Math.floor(Date.now() / 1000) ||
-        expires > Math.floor(Date.now() / 1000) + 48 * 60 * 60 + 60) return false;
+    if (
+      !Number.isSafeInteger(expires) ||
+      expires <= Math.floor(Date.now() / 1000) ||
+      expires > Math.floor(Date.now() / 1000) + 48 * 60 * 60 + 60
+    )
+      return false;
     const expected = Buffer.from(this.signLocalUrl(assetId, expires), 'hex');
     let actual: Buffer;
     try {
@@ -130,9 +139,13 @@ export class MediaStorageService {
 
   private signLocalUrl(assetId: string, expires: number): string {
     const encodedKey = this.config.get<string>('TOKEN_ENCRYPTION_KEY');
-    if (!encodedKey) throw new ServiceUnavailableException('TOKEN_ENCRYPTION_KEY is required for public media URLs');
+    if (!encodedKey)
+      throw new ServiceUnavailableException(
+        'TOKEN_ENCRYPTION_KEY is required for public media URLs',
+      );
     const key = Buffer.from(encodedKey, 'base64');
-    if (key.length !== 32) throw new ServiceUnavailableException('TOKEN_ENCRYPTION_KEY must be 32 bytes');
+    if (key.length !== 32)
+      throw new ServiceUnavailableException('TOKEN_ENCRYPTION_KEY must be 32 bytes');
     return hmac(key, assetId + ':' + String(expires)).toString('hex');
   }
 
@@ -148,7 +161,9 @@ export class MediaStorageService {
     const secretKey = this.config.get<string>('R2_SECRET_ACCESS_KEY');
     const region = this.config.get<string>('R2_REGION', 'auto');
     if (!endpointValue || !bucket || !accessKey || !secretKey) {
-      throw new ServiceUnavailableException('R2 storage is selected but its endpoint, bucket or credentials are missing');
+      throw new ServiceUnavailableException(
+        'R2 storage is selected but its endpoint, bucket or credentials are missing',
+      );
     }
     const endpoint = new URL(endpointValue);
     const path = '/' + [bucket, ...key.split('/')].map(awsEncode).join('/');
@@ -157,23 +172,41 @@ export class MediaStorageService {
     const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
     const dateStamp = amzDate.slice(0, 8);
     const payloadHash = body ? sha256(body) : sha256('');
-    const canonicalHeaders = (method === 'PUT' ? 'content-type:' + contentType + '\n' : '') +
-      'host:' + url.host + '\n' +
-      'x-amz-content-sha256:' + payloadHash + '\n' +
-      'x-amz-date:' + amzDate + '\n';
-    const signedHeaders = method === 'PUT'
-      ? 'content-type;host;x-amz-content-sha256;x-amz-date'
-      : 'host;x-amz-content-sha256;x-amz-date';
+    const canonicalHeaders =
+      (method === 'PUT' ? 'content-type:' + contentType + '\n' : '') +
+      'host:' +
+      url.host +
+      '\n' +
+      'x-amz-content-sha256:' +
+      payloadHash +
+      '\n' +
+      'x-amz-date:' +
+      amzDate +
+      '\n';
+    const signedHeaders =
+      method === 'PUT'
+        ? 'content-type;host;x-amz-content-sha256;x-amz-date'
+        : 'host;x-amz-content-sha256;x-amz-date';
     const canonicalRequest = [
-      method, url.pathname, '', canonicalHeaders, signedHeaders, payloadHash,
+      method,
+      url.pathname,
+      '',
+      canonicalHeaders,
+      signedHeaders,
+      payloadHash,
     ].join('\n');
     const scope = dateStamp + '/' + region + '/s3/aws4_request';
-    const stringToSign = [
-      'AWS4-HMAC-SHA256', amzDate, scope, sha256(canonicalRequest),
-    ].join('\n');
+    const stringToSign = ['AWS4-HMAC-SHA256', amzDate, scope, sha256(canonicalRequest)].join('\n');
     const signature = hmac(signingKey(secretKey, dateStamp, region), stringToSign).toString('hex');
-    const authorization = 'AWS4-HMAC-SHA256 Credential=' + accessKey + '/' + scope +
-      ', SignedHeaders=' + signedHeaders + ', Signature=' + signature;
+    const authorization =
+      'AWS4-HMAC-SHA256 Credential=' +
+      accessKey +
+      '/' +
+      scope +
+      ', SignedHeaders=' +
+      signedHeaders +
+      ', Signature=' +
+      signature;
     const headers: Record<string, string> = {
       Authorization: authorization,
       'x-amz-date': amzDate,
@@ -202,7 +235,9 @@ export class MediaStorageService {
     const secretKey = this.config.get<string>('R2_SECRET_ACCESS_KEY');
     const region = this.config.get<string>('R2_REGION', 'auto');
     if (!endpointValue || !bucket || !accessKey || !secretKey) {
-      throw new ServiceUnavailableException('R2 storage is selected but its credentials are missing');
+      throw new ServiceUnavailableException(
+        'R2 storage is selected but its credentials are missing',
+      );
     }
     const endpoint = new URL(endpointValue);
     const path = '/' + [bucket, ...key.split('/')].map(awsEncode).join('/');
@@ -218,9 +253,19 @@ export class MediaStorageService {
       ['X-Amz-Expires', String(expiresSeconds)],
       ['X-Amz-SignedHeaders', 'host'],
     ];
-    const canonicalQuery = params.slice().sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([name, value]) => awsEncode(name) + '=' + awsEncode(value)).join('&');
-    const canonicalRequest = ['GET', url.pathname, canonicalQuery, 'host:' + url.host + '\n', 'host', 'UNSIGNED-PAYLOAD'].join('\n');
+    const canonicalQuery = params
+      .slice()
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([name, value]) => awsEncode(name) + '=' + awsEncode(value))
+      .join('&');
+    const canonicalRequest = [
+      'GET',
+      url.pathname,
+      canonicalQuery,
+      'host:' + url.host + '\n',
+      'host',
+      'UNSIGNED-PAYLOAD',
+    ].join('\n');
     const stringToSign = ['AWS4-HMAC-SHA256', amzDate, scope, sha256(canonicalRequest)].join('\n');
     const signature = hmac(signingKey(secretKey, dateStamp, region), stringToSign).toString('hex');
     return url.toString() + '?' + canonicalQuery + '&X-Amz-Signature=' + signature;

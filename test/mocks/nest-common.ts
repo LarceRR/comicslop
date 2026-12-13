@@ -73,7 +73,10 @@ export enum HttpStatus {
 }
 
 export class HttpException extends Error {
-  constructor(response: string | Record<string, unknown>, private readonly statusCode: number) {
+  constructor(
+    response: string | Record<string, unknown>,
+    private readonly statusCode: number,
+  ) {
     super(
       typeof response === 'string'
         ? response

@@ -21,38 +21,38 @@ Generate OWNER_PASSWORD_HASH using the command in .env.example and TOKEN_ENCRYPT
 
 ## Environment reference
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| NODE_ENV | development | Runtime mode |
-| HOST / PORT | 127.0.0.1 / 3000 | Bind address and port; keep loopback for local development |
-| API_PREFIX | api/v1 | API route prefix |
-| DATABASE_URL | local Compose DSN | PostgreSQL connection string |
-| DATABASE_POOL_MAX | 10 | Maximum DB pool size |
-| REDIS_URL | redis://localhost:6379 | Redis/BullMQ connection |
-| CORS_ORIGINS | http://localhost:3001 | Comma-separated browser origins |
-| LOG_LEVEL | info | Pino log level |
-| METRICS_BEARER_TOKEN | unset | Optional dedicated bearer token for Prometheus scraping; if unset, the owner session is required |
-| OWNER_PASSWORD_HASH | unset | scrypt hash for the single owner password |
-| OWNER_SESSION_TTL_HOURS | 168 | Owner session lifetime, 1–720 hours |
-| TOKEN_ENCRYPTION_KEY | unset | Base64-encoded 32-byte key for social tokens and signed local media URLs |
-| OWNER_TIMEZONE | Europe/Amsterdam | Default IANA timezone before schedule settings are changed |
-| DAILY_GENERATION_QUOTA | 4 | Default daily logical comic generation quota |
-| GENERATION_SCHEDULER_ENABLED | true | Enables automatic schedule ticks |
-| COMIC_DEFAULT_BRIEF | built-in short comic brief | Brief used by scheduled generation |
-| TEXT_PROVIDER / IMAGE_PROVIDER | mock | mock or qwen provider selection |
-| QWEN_API_KEY | unset | Optional Qwen API key |
-| QWEN_TEXT_BASE_URL / QWEN_TEXT_MODEL | unset / qwen-plus | Qwen text endpoint and model |
-| QWEN_IMAGE_ENDPOINT / QWEN_IMAGE_TASKS_ENDPOINT / QWEN_IMAGE_MODEL | unset / derived / qwen-image-3.0 | Qwen image generation and task polling |
-| VK_APP_ID / VK_APP_SECRET / VK_REDIRECT_URI / VK_GROUP_ID | unset | Owner VK OAuth app and community destination |
-| VK_API_VERSION | 5.199 | VK API version |
-| META_APP_ID / META_APP_SECRET / INSTAGRAM_REDIRECT_URI | unset | Owner Instagram Login app configuration |
-| META_GRAPH_API_VERSION | v27.0 | Instagram Graph API version |
-| SOCIAL_PROVIDER_MODE | mock | mock or live publishing mode |
-| MEDIA_DRIVER | local | local or r2 object storage |
-| MEDIA_LOCAL_DIR | ./var/media | Local persistent media directory |
-| MEDIA_PUBLIC_BASE_URL | unset | Public HTTPS origin for media delivery |
-| R2_ENDPOINT / R2_BUCKET / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY | unset | Cloudflare R2/S3-compatible storage credentials |
-| R2_REGION | auto | S3 signing region |
+| Variable                                                           | Default                          | Purpose                                                                                          |
+| ------------------------------------------------------------------ | -------------------------------- | ------------------------------------------------------------------------------------------------ |
+| NODE_ENV                                                           | development                      | Runtime mode                                                                                     |
+| HOST / PORT                                                        | 127.0.0.1 / 3000                 | Bind address and port; keep loopback for local development                                       |
+| API_PREFIX                                                         | api/v1                           | API route prefix                                                                                 |
+| DATABASE_URL                                                       | local Compose DSN                | PostgreSQL connection string                                                                     |
+| DATABASE_POOL_MAX                                                  | 10                               | Maximum DB pool size                                                                             |
+| REDIS_URL                                                          | redis://localhost:6379           | Redis/BullMQ connection                                                                          |
+| CORS_ORIGINS                                                       | http://localhost:3001            | Comma-separated browser origins                                                                  |
+| LOG_LEVEL                                                          | info                             | Pino log level                                                                                   |
+| METRICS_BEARER_TOKEN                                               | unset                            | Optional dedicated bearer token for Prometheus scraping; if unset, the owner session is required |
+| OWNER_PASSWORD_HASH                                                | unset                            | scrypt hash for the single owner password                                                        |
+| OWNER_SESSION_TTL_HOURS                                            | 168                              | Owner session lifetime, 1–720 hours                                                              |
+| TOKEN_ENCRYPTION_KEY                                               | unset                            | Base64-encoded 32-byte key for social tokens and signed local media URLs                         |
+| OWNER_TIMEZONE                                                     | Europe/Amsterdam                 | Default IANA timezone before schedule settings are changed                                       |
+| DAILY_GENERATION_QUOTA                                             | 4                                | Default daily logical comic generation quota                                                     |
+| GENERATION_SCHEDULER_ENABLED                                       | true                             | Enables automatic schedule ticks                                                                 |
+| COMIC_DEFAULT_BRIEF                                                | built-in short comic brief       | Brief used by scheduled generation                                                               |
+| TEXT_PROVIDER / IMAGE_PROVIDER                                     | mock                             | mock or qwen provider selection                                                                  |
+| QWEN_API_KEY                                                       | unset                            | Optional Qwen API key                                                                            |
+| QWEN_TEXT_BASE_URL / QWEN_TEXT_MODEL                               | unset / qwen-plus                | Qwen text endpoint and model                                                                     |
+| QWEN_IMAGE_ENDPOINT / QWEN_IMAGE_TASKS_ENDPOINT / QWEN_IMAGE_MODEL | unset / derived / qwen-image-3.0 | Qwen image generation and task polling                                                           |
+| VK_APP_ID / VK_APP_SECRET / VK_REDIRECT_URI / VK_GROUP_ID          | unset                            | Owner VK OAuth app and community destination                                                     |
+| VK_API_VERSION                                                     | 5.199                            | VK API version                                                                                   |
+| META_APP_ID / META_APP_SECRET / INSTAGRAM_REDIRECT_URI             | unset                            | Owner Instagram Login app configuration                                                          |
+| META_GRAPH_API_VERSION                                             | v27.0                            | Instagram Graph API version                                                                      |
+| SOCIAL_PROVIDER_MODE                                               | mock                             | mock or live publishing mode                                                                     |
+| MEDIA_DRIVER                                                       | local                            | local or r2 object storage                                                                       |
+| MEDIA_LOCAL_DIR                                                    | ./var/media                      | Local persistent media directory                                                                 |
+| MEDIA_PUBLIC_BASE_URL                                              | unset                            | Public HTTPS origin for media delivery                                                           |
+| R2_ENDPOINT / R2_BUCKET / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY  | unset                            | Cloudflare R2/S3-compatible storage credentials                                                  |
+| R2_REGION                                                          | auto                             | S3 signing region                                                                                |
 
 External provider credentials are optional at boot. Keep TEXT_PROVIDER, IMAGE_PROVIDER and SOCIAL_PROVIDER_MODE on mock for local tests. Live publishing requires owner OAuth, public HTTPS media delivery and platform-specific account permissions.
 

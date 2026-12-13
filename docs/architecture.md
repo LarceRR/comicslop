@@ -30,17 +30,17 @@ flowchart TD
 
 ## Modules
 
-| Module | Responsibility |
-| --- | --- |
-| Config | Startup validation and optional provider settings |
-| Owner | Password verification, hashed session tokens, HttpOnly cookie and revocation |
-| Social | Owner-bound one-time OAuth state, encrypted tokens, scopes, expiry, disconnect and reauthorization |
-| Production | Generation runs, stage history, deterministic story QA, provider adapters and content assembly |
-| Scheduler | Owner timezone, active days, time window, daily quota and pause/resume |
-| Media | Image signature/dimension validation, ordered assets, private retrieval, signed public URLs and local/R2 storage |
-| Publication | Distribution fan-out, destination state machine, attempts, idempotency, retries and ambiguous-result reconciliation |
-| Queue runtime | PostgreSQL outbox dispatch, BullMQ worker, stale-run recovery and queue-loss reconciliation |
-| Health | Liveness and PostgreSQL/Redis readiness |
+| Module        | Responsibility                                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Config        | Startup validation and optional provider settings                                                                   |
+| Owner         | Password verification, hashed session tokens, HttpOnly cookie and revocation                                        |
+| Social        | Owner-bound one-time OAuth state, encrypted tokens, scopes, expiry, disconnect and reauthorization                  |
+| Production    | Generation runs, stage history, deterministic story QA, provider adapters and content assembly                      |
+| Scheduler     | Owner timezone, active days, time window, daily quota and pause/resume                                              |
+| Media         | Image signature/dimension validation, ordered assets, private retrieval, signed public URLs and local/R2 storage    |
+| Publication   | Distribution fan-out, destination state machine, attempts, idempotency, retries and ambiguous-result reconciliation |
+| Queue runtime | PostgreSQL outbox dispatch, BullMQ worker, stale-run recovery and queue-loss reconciliation                         |
+| Health        | Liveness and PostgreSQL/Redis readiness                                                                             |
 
 ## Generation and publication sequence
 

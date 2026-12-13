@@ -37,7 +37,12 @@ export class OwnerSessionGuard implements CanActivate {
   }
 }
 
-export function ownerSessionCookie(token: string, maxAgeSeconds: number, secure: boolean, path: string): string {
+export function ownerSessionCookie(
+  token: string,
+  maxAgeSeconds: number,
+  secure: boolean,
+  path: string,
+): string {
   return [
     'owner_session=' + encodeURIComponent(token),
     'Path=' + path,
@@ -45,7 +50,9 @@ export function ownerSessionCookie(token: string, maxAgeSeconds: number, secure:
     'SameSite=Lax',
     'Max-Age=' + String(maxAgeSeconds),
     secure ? 'Secure' : '',
-  ].filter(Boolean).join('; ');
+  ]
+    .filter(Boolean)
+    .join('; ');
 }
 
 export function clearOwnerSessionCookie(secure: boolean, path: string): string {
@@ -56,5 +63,7 @@ export function clearOwnerSessionCookie(secure: boolean, path: string): string {
     'SameSite=Lax',
     'Max-Age=0',
     secure ? 'Secure' : '',
-  ].filter(Boolean).join('; ');
+  ]
+    .filter(Boolean)
+    .join('; ');
 }

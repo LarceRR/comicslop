@@ -45,7 +45,8 @@ export class PublicationController {
   @Post('deliveries/:id/reconcile')
   reconcile(
     @Param('id', new ParseUUIDPipe()) id: string,
-    @Body() body: {
+    @Body()
+    body: {
       outcome?: 'published' | 'not_published';
       externalPostId?: string;
       permalink?: string;
@@ -61,18 +62,12 @@ export class PublicationController {
   }
 
   @Post('deliveries/:id/schedule')
-  schedule(
-    @Param('id', new ParseUUIDPipe()) id: string,
-    @Body() body: { scheduledAt?: string },
-  ) {
+  schedule(@Param('id', new ParseUUIDPipe()) id: string, @Body() body: { scheduledAt?: string }) {
     return this.publication.scheduleDelivery(id, body.scheduledAt);
   }
 
   @Patch('deliveries/:id/schedule')
-  reschedule(
-    @Param('id', new ParseUUIDPipe()) id: string,
-    @Body() body: { scheduledAt?: string },
-  ) {
+  reschedule(@Param('id', new ParseUUIDPipe()) id: string, @Body() body: { scheduledAt?: string }) {
     return this.publication.scheduleDelivery(id, body.scheduledAt);
   }
 

@@ -6,9 +6,15 @@ import {
 
 describe('generation schedule timezone helpers', () => {
   it('distributes four daily slots inside the configured local window', () => {
-    expect(computeScheduledSlots('09:00', '21:00', 4).map((value) => timeToMinutes(
-      String(Math.floor(value / 60)).padStart(2, '0') + ':' + String(value % 60).padStart(2, '0'),
-    ))).toEqual([630, 810, 990, 1170]);
+    expect(
+      computeScheduledSlots('09:00', '21:00', 4).map((value) =>
+        timeToMinutes(
+          String(Math.floor(value / 60)).padStart(2, '0') +
+            ':' +
+            String(value % 60).padStart(2, '0'),
+        ),
+      ),
+    ).toEqual([630, 810, 990, 1170]);
   });
 
   it('uses the owner local clock during the spring DST transition', () => {
@@ -19,7 +25,10 @@ describe('generation schedule timezone helpers', () => {
 
   it('maps weekdays to ISO numbering and keeps repeated local dates stable', () => {
     const firstOccurrence = getZonedClock(new Date('2026-10-25T00:30:00.000Z'), 'Europe/Amsterdam');
-    const secondOccurrence = getZonedClock(new Date('2026-10-25T01:30:00.000Z'), 'Europe/Amsterdam');
+    const secondOccurrence = getZonedClock(
+      new Date('2026-10-25T01:30:00.000Z'),
+      'Europe/Amsterdam',
+    );
     expect(firstOccurrence.date).toBe('2026-10-25');
     expect(secondOccurrence.date).toBe(firstOccurrence.date);
     expect(firstOccurrence.weekday).toBe(7);

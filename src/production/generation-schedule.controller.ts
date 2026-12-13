@@ -1,11 +1,4 @@
-import {
-  Body,
-  Controller,
-  Get,
-  Inject,
-  Patch,
-  UseGuards,
-} from '@nestjs/common';
+import { Body, Controller, Get, Inject, Patch, UseGuards } from '@nestjs/common';
 import { OwnerSessionGuard } from '../owner/owner-session.guard';
 import { GenerationSchedulerService } from './generation-scheduler.service';
 import type { GenerationScheduleSettings } from './generation-scheduler.service';

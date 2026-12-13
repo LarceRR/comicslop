@@ -6,7 +6,9 @@ import { OperationsMetricsService } from './operations-metrics.service';
 @Controller('operations')
 @UseGuards(OperationsMetricsGuard)
 export class OperationsController {
-  constructor(@Inject(OperationsMetricsService) private readonly metrics: OperationsMetricsService) {}
+  constructor(
+    @Inject(OperationsMetricsService) private readonly metrics: OperationsMetricsService,
+  ) {}
 
   @Get('metrics')
   async metricsEndpoint(@Res() response: Response): Promise<void> {

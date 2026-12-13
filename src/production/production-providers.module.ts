@@ -2,7 +2,10 @@ import { Module } from '@nestjs/common';
 import { MediaModule } from '../media/media.module';
 import { OwnerModule } from '../owner/owner.module';
 import { IMAGE_GENERATION_PROVIDER, TEXT_GENERATION_PROVIDER } from './production.types';
-import { ReplicateImageGenerationProvider, ReplicateTextGenerationProvider } from './text-providers';
+import {
+  ReplicateImageGenerationProvider,
+  ReplicateTextGenerationProvider,
+} from './text-providers';
 import { StoryQualityService } from './story-quality.service';
 
 @Module({

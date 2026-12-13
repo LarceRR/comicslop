@@ -1,10 +1,4 @@
-import {
-  BadRequestException,
-  HttpException,
-  HttpStatus,
-  Inject,
-  Injectable,
-} from '@nestjs/common';
+import { BadRequestException, HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Pool } from 'pg';
@@ -65,8 +59,15 @@ export function getZonedClock(date: Date, timezone: string): ZonedClock {
   const hour = Number(values.get('hour'));
   const minute = Number(values.get('minute'));
   const weekdayValue = WEEKDAY_NUMBERS[values.get('weekday') ?? ''];
-  if (!year || !month || !day || weekdayValue === undefined || !Number.isInteger(weekdayValue) ||
-      !Number.isInteger(hour) || !Number.isInteger(minute)) {
+  if (
+    !year ||
+    !month ||
+    !day ||
+    weekdayValue === undefined ||
+    !Number.isInteger(weekdayValue) ||
+    !Number.isInteger(hour) ||
+    !Number.isInteger(minute)
+  ) {
     throw new BadRequestException('Unable to resolve the requested IANA timezone');
   }
   const weekday = weekdayValue;
@@ -84,8 +85,14 @@ export function timeToMinutes(value: string): number {
   if (!match) throw new BadRequestException('Schedule times must use HH:mm');
   const hour = Number(match[1]);
   const minute = Number(match[2]);
-  if (!Number.isInteger(hour) || hour < 0 || hour > 23 ||
-      !Number.isInteger(minute) || minute < 0 || minute > 59) {
+  if (
+    !Number.isInteger(hour) ||
+    hour < 0 ||
+    hour > 23 ||
+    !Number.isInteger(minute) ||
+    minute < 0 ||
+    minute > 59
+  ) {
     throw new BadRequestException('Schedule times must use HH:mm');
   }
   return hour * 60 + minute;
@@ -94,7 +101,8 @@ export function timeToMinutes(value: string): number {
 export function computeScheduledSlots(start: string, end: string, quota: number): number[] {
   const startMinute = timeToMinutes(start);
   const endMinute = timeToMinutes(end);
-  if (endMinute <= startMinute) throw new BadRequestException('Schedule window end must be later than its start');
+  if (endMinute <= startMinute)
+    throw new BadRequestException('Schedule window end must be later than its start');
   if (!Number.isInteger(quota) || quota < 1 || quota > 24) {
     throw new BadRequestException('Daily generation quota must be between 1 and 24');
   }
@@ -105,8 +113,9 @@ export function computeScheduledSlots(start: string, end: string, quota: number)
 }
 
 function formatTime(minutes: number): string {
-  return String(Math.floor(minutes / 60)).padStart(2, '0') + ':' +
-    String(minutes % 60).padStart(2, '0');
+  return (
+    String(Math.floor(minutes / 60)).padStart(2, '0') + ':' + String(minutes % 60).padStart(2, '0')
+  );
 }
 
 @Injectable()
@@ -158,7 +167,9 @@ export class GenerationSchedulerService implements OnModuleInit, OnModuleDestroy
     };
   }
 
-  async updateSettings(input: Partial<GenerationScheduleSettings>): Promise<GenerationScheduleSettings> {
+  async updateSettings(
+    input: Partial<GenerationScheduleSettings>,
+  ): Promise<GenerationScheduleSettings> {
     const current = await this.getSettings();
     const next: GenerationScheduleSettings = {
       timezone: input.timezone ?? current.timezone,
@@ -177,10 +188,15 @@ export class GenerationSchedulerService implements OnModuleInit, OnModuleDestroy
     } catch {
       throw new BadRequestException('Timezone must be a valid IANA identifier');
     }
-    if (!Array.isArray(next.activeDays) || next.activeDays.length < 1 ||
-        next.activeDays.some((day) => !Number.isInteger(day) || day < 1 || day > 7) ||
-        new Set(next.activeDays).size !== next.activeDays.length) {
-      throw new BadRequestException('activeDays must contain unique ISO weekday numbers from 1 to 7');
+    if (
+      !Array.isArray(next.activeDays) ||
+      next.activeDays.length < 1 ||
+      next.activeDays.some((day) => !Number.isInteger(day) || day < 1 || day > 7) ||
+      new Set(next.activeDays).size !== next.activeDays.length
+    ) {
+      throw new BadRequestException(
+        'activeDays must contain unique ISO weekday numbers from 1 to 7',
+      );
     }
     if (timeToMinutes(next.windowEnd) <= timeToMinutes(next.windowStart)) {
       throw new BadRequestException('Schedule window end must be later than its start');
@@ -215,11 +231,16 @@ export class GenerationSchedulerService implements OnModuleInit, OnModuleDestroy
     );
     const used = Number(usedResult.rows[0]?.used ?? 0);
     const activeToday = settings.activeDays.includes(clock.weekday);
-    const slots = computeScheduledSlots(settings.windowStart, settings.windowEnd, settings.dailyQuota);
+    const slots = computeScheduledSlots(
+      settings.windowStart,
+      settings.windowEnd,
+      settings.dailyQuota,
+    );
     const enabled = this.config.get<boolean>('GENERATION_SCHEDULER_ENABLED', true);
-    const nextSlot = enabled && activeToday && !settings.paused
-      ? slots.find((slot) => slot > clock.minuteOfDay)
-      : undefined;
+    const nextSlot =
+      enabled && activeToday && !settings.paused
+        ? slots.find((slot) => slot > clock.minuteOfDay)
+        : undefined;
     return {
       ...settings,
       enabled,
@@ -240,7 +261,11 @@ export class GenerationSchedulerService implements OnModuleInit, OnModuleDestroy
       if (settings.paused) return;
       const clock = getZonedClock(new Date(), settings.timezone);
       if (!settings.activeDays.includes(clock.weekday)) return;
-      const slots = computeScheduledSlots(settings.windowStart, settings.windowEnd, settings.dailyQuota);
+      const slots = computeScheduledSlots(
+        settings.windowStart,
+        settings.windowEnd,
+        settings.dailyQuota,
+      );
       const brief = this.config.get<string>(
         'COMIC_DEFAULT_BRIEF',
         'Create a short original comic with a clear emotional arc and a coherent visual style.',
@@ -252,7 +277,8 @@ export class GenerationSchedulerService implements OnModuleInit, OnModuleDestroy
         try {
           await this.production.createRun(brief, idempotencyKey, true);
         } catch (error) {
-          if (error instanceof HttpException && error.getStatus() === HttpStatus.TOO_MANY_REQUESTS) break;
+          if (error instanceof HttpException && error.getStatus() === HttpStatus.TOO_MANY_REQUESTS)
+            break;
           throw error;
         }
       }

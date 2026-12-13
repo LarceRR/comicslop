@@ -29,14 +29,18 @@ describe('validateEnvironment', () => {
     ).toThrow('REDIS_URL');
   });
   it('rejects malformed optional owner security secrets when they are supplied', () => {
-    expect(() => validateEnvironment({
-      DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
-      TOKEN_ENCRYPTION_KEY: 'not-a-32-byte-key',
-    })).toThrow('TOKEN_ENCRYPTION_KEY');
-    expect(() => validateEnvironment({
-      DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
-      OWNER_PASSWORD_HASH: 'plaintext-password',
-    })).toThrow('OWNER_PASSWORD_HASH');
+    expect(() =>
+      validateEnvironment({
+        DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
+        TOKEN_ENCRYPTION_KEY: 'not-a-32-byte-key',
+      }),
+    ).toThrow('TOKEN_ENCRYPTION_KEY');
+    expect(() =>
+      validateEnvironment({
+        DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
+        OWNER_PASSWORD_HASH: 'plaintext-password',
+      }),
+    ).toThrow('OWNER_PASSWORD_HASH');
   });
 
   it('accepts a numeric Meta Unified Login configuration ID and rejects malformed values', () => {
@@ -45,31 +49,39 @@ describe('validateEnvironment', () => {
       META_LOGIN_CONFIG_ID: '1161482583177982',
     };
     expect(() => validateEnvironment(base)).not.toThrow();
-    expect(() => validateEnvironment({ ...base, META_LOGIN_CONFIG_ID: 'not-numeric' })).toThrow('META_LOGIN_CONFIG_ID');
+    expect(() => validateEnvironment({ ...base, META_LOGIN_CONFIG_ID: 'not-numeric' })).toThrow(
+      'META_LOGIN_CONFIG_ID',
+    );
   });
 
   it('requires complete R2 configuration only when the R2 driver is selected', () => {
-    expect(() => validateEnvironment({
-      DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
-      MEDIA_DRIVER: 'r2',
-    })).toThrow('R2_ENDPOINT');
-    expect(() => validateEnvironment({
-      DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
-      TOKEN_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
-    })).not.toThrow();
+    expect(() =>
+      validateEnvironment({
+        DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
+        MEDIA_DRIVER: 'r2',
+      }),
+    ).toThrow('R2_ENDPOINT');
+    expect(() =>
+      validateEnvironment({
+        DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
+        TOKEN_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+      }),
+    ).not.toThrow();
   });
   it('accepts the checked-in env example with optional URL and secret fields left blank', () => {
-    expect(() => validateEnvironment({
-      DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
-      VK_REDIRECT_URI: '',
-      INSTAGRAM_REDIRECT_URI: '',
-      META_LOGIN_CONFIG_ID: '',
-      MEDIA_PUBLIC_BASE_URL: '',
-      R2_ENDPOINT: '',
-      OWNER_PASSWORD_HASH: '',
-      TOKEN_ENCRYPTION_KEY: '',
-      METRICS_BEARER_TOKEN: '',
-      REPLICATE_API_TOKEN: '',
-    })).not.toThrow();
+    expect(() =>
+      validateEnvironment({
+        DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
+        VK_REDIRECT_URI: '',
+        INSTAGRAM_REDIRECT_URI: '',
+        META_LOGIN_CONFIG_ID: '',
+        MEDIA_PUBLIC_BASE_URL: '',
+        R2_ENDPOINT: '',
+        OWNER_PASSWORD_HASH: '',
+        TOKEN_ENCRYPTION_KEY: '',
+        METRICS_BEARER_TOKEN: '',
+        REPLICATE_API_TOKEN: '',
+      }),
+    ).not.toThrow();
   });
 });

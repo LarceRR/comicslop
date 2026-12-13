@@ -57,13 +57,16 @@ export class ProductionQueueRuntime implements OnModuleInit, OnModuleDestroy {
       { connection, concurrency: 2 },
     );
     this.worker.on('failed', (job, error) => {
-      this.logger.error({
-        jobId: job?.id ?? null,
-        jobName: job?.name ?? null,
-        runId: (job?.data as { runId?: string } | undefined)?.runId ?? null,
-        deliveryId: (job?.data as { deliveryId?: string } | undefined)?.deliveryId ?? null,
-        errorName: error.name,
-      }, 'Background job failed');
+      this.logger.error(
+        {
+          jobId: job?.id ?? null,
+          jobName: job?.name ?? null,
+          runId: (job?.data as { runId?: string } | undefined)?.runId ?? null,
+          deliveryId: (job?.data as { deliveryId?: string } | undefined)?.deliveryId ?? null,
+          errorName: error.name,
+        },
+        'Background job failed',
+      );
     });
     this.dispatcherTimer = setInterval(() => {
       void Promise.all([
@@ -197,7 +200,10 @@ export class ProductionQueueRuntime implements OnModuleInit, OnModuleDestroy {
         } catch (error) {
           await this.database.query(
             'UPDATE job_outbox SET locked_until = NULL, last_error = $2 WHERE id = $1',
-            [row.id, error instanceof Error ? error.message.slice(0, 500) : 'Outbox dispatch failed'],
+            [
+              row.id,
+              error instanceof Error ? error.message.slice(0, 500) : 'Outbox dispatch failed',
+            ],
           );
         }
       }

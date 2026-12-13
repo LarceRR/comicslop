@@ -1,4 +1,9 @@
-import { Injectable, ServiceUnavailableException, UnauthorizedException, Inject } from '@nestjs/common';
+import {
+  Injectable,
+  ServiceUnavailableException,
+  UnauthorizedException,
+  Inject,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'node:crypto';
 import type { Pool } from 'pg';
@@ -20,10 +25,16 @@ export class OwnerAuthService {
   async createSession(password: string): Promise<{ token: string; expiresAt: string }> {
     const passwordHash = this.config.get<string>('OWNER_PASSWORD_HASH');
     if (!passwordHash) {
-      throw new ServiceUnavailableException('Owner access is not configured. Set OWNER_PASSWORD_HASH.');
+      throw new ServiceUnavailableException(
+        'Owner access is not configured. Set OWNER_PASSWORD_HASH.',
+      );
     }
-    if (typeof password !== 'string' || password.length < 1 || password.length > 1024 ||
-        !verifyPassword(password, passwordHash)) {
+    if (
+      typeof password !== 'string' ||
+      password.length < 1 ||
+      password.length > 1024 ||
+      !verifyPassword(password, passwordHash)
+    ) {
       throw new UnauthorizedException('Invalid owner credentials');
     }
 
@@ -47,7 +58,9 @@ export class OwnerAuthService {
       [tokenHash],
     );
     const session = result.rows[0];
-    return session ? { tokenHash: session.token_hash, expiresAt: session.expires_at.toISOString() } : null;
+    return session
+      ? { tokenHash: session.token_hash, expiresAt: session.expires_at.toISOString() }
+      : null;
   }
 
   async resolveSessionFromHash(tokenHash: string | undefined): Promise<string> {
