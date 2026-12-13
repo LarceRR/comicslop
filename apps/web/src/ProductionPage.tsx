@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Badge, Button, Card, Col, Descriptions, Divider, Empty, Image, Input, Popconfirm, Rate, Row, Select, Space, Spin, Steps, Switch, Table, Tag, Timeline, Typography, message } from 'antd';
 import { api } from './api';
 
@@ -75,25 +75,28 @@ export function ProductionPage() {
   const [textProvider, setTextProvider] = useState<TextProvider>('openrouter');
   const [textModel, setTextModel] = useState('');
   const [modelSearch, setModelSearch] = useState('');
+  const [debouncedModelSearch, setDebouncedModelSearch] = useState('');
   const [rating, setRating] = useState(0);
   const [feedback, setFeedback] = useState('');
   const [messageApi, contextHolder] = message.useMessage();
 
   const runs = useQuery({ queryKey: ['runs'], queryFn: () => api<Run[]>('/api/v1/production/runs?limit=50'), refetchInterval: 3000 });
-  const replicateModels = useInfiniteQuery({
-    queryKey: ['text-models', 'replicate', modelSearch],
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam }) => {
-      const next = pageParam ? '&next=' + encodeURIComponent(pageParam) : '';
-      const search = modelSearch.trim() ? '&search=' + encodeURIComponent(modelSearch.trim()) : '';
-      return api<TextModelPage>('/api/v1/production/text-models?provider=replicate' + next + search);
-    },
-    getNextPageParam: (lastPage) => lastPage.nextPage,
+  useEffect(() => {
+    const timeout = setTimeout(() => setDebouncedModelSearch(modelSearch.trim()), 300);
+    return () => clearTimeout(timeout);
+  }, [modelSearch]);
+  const modelSearchParam = debouncedModelSearch
+    ? '&search=' + encodeURIComponent(debouncedModelSearch)
+    : '';
+  const replicateModels = useQuery({
+    queryKey: ['text-models', 'replicate', debouncedModelSearch],
+    queryFn: () => api<TextModelPage>('/api/v1/production/text-models?provider=replicate' + modelSearchParam),
+    enabled: debouncedModelSearch.length >= 2,
     staleTime: 300_000,
   });
   const openRouterModels = useQuery({
-    queryKey: ['text-models', 'openrouter'],
-    queryFn: () => api<TextModelPage>('/api/v1/production/text-models?provider=openrouter'),
+    queryKey: ['text-models', 'openrouter', debouncedModelSearch],
+    queryFn: () => api<TextModelPage>('/api/v1/production/text-models?provider=openrouter' + modelSearchParam),
     staleTime: 300_000,
   });
   const settings = useQuery({ queryKey: ['pipeline-settings'], queryFn: () => api<Settings>('/api/v1/production/pipeline-settings'), refetchInterval: 15000 });
@@ -104,7 +107,7 @@ export function ProductionPage() {
   const run = detail.data;
   const contentId = typeof run?.contentItemId === 'string' ? run.contentItemId : '';
   const content = useQuery({ queryKey: ['production-content', contentId], queryFn: () => api<Content>('/api/v1/content/' + contentId), enabled: !!contentId });
-  const replicateModelList = replicateModels.data?.pages.flatMap((page) => page.models) ?? [];
+  const replicateModelList = replicateModels.data?.models ?? [];
   const openRouterModelList = openRouterModels.data?.models ?? [];
   useEffect(() => {
     const models = textProvider === 'openrouter' ? openRouterModelList : replicateModelList;
@@ -181,17 +184,21 @@ export function ProductionPage() {
   if (textProvider === 'replicate' && textModel && !replicateModelList.some((model) => model.id === textModel)) {
     replicateOptions.unshift({ value: 'replicate|' + textModel, label: textModel });
   }
+  const openRouterOptions = openRouterModelList.map((model) => ({
+    value: 'openrouter|' + model.id,
+    label: model.name,
+  }));
+  if (textProvider === 'openrouter' && textModel && !openRouterModelList.some((model) => model.id === textModel)) {
+    openRouterOptions.unshift({ value: 'openrouter|' + textModel, label: textModel });
+  }
   const modelOptions = [
     {
-      label: 'Replicate',
+      label: debouncedModelSearch.length >= 2 ? 'Replicate · поиск по каталогу' : 'Replicate · введи название для поиска',
       options: replicateOptions,
     },
     {
       label: 'OpenRouter · бесплатные',
-      options: openRouterModelList.map((model) => ({
-        value: 'openrouter|' + model.id,
-        label: model.name,
-      })),
+      options: openRouterOptions,
     },
   ];
 
@@ -228,14 +235,15 @@ export function ProductionPage() {
             <Input.TextArea value={brief} onChange={(event) => setBrief(event.target.value)} autoSize={{ minRows: 2, maxRows: 4 }}/>
             <div className="generation-create-controls">
               <Typography.Text type="secondary">Генерация изображений начнётся только после твоего подтверждения.</Typography.Text>
+              <Typography.Text type="secondary">Поиск моделей обращается напрямую к каталогам Replicate и OpenRouter. Для поиска Replicate введи хотя бы 2 символа.</Typography.Text>
               <div className="generation-create-actions">
                 <Select
                   aria-label="Провайдер и модель текста"
                   showSearch
                   optionFilterProp="label"
-                  filterOption={textProvider !== "replicate"}
+                  filterOption={false}
                   options={modelOptions}
-                  loading={replicateModels.isLoading || openRouterModels.isLoading}
+                  loading={replicateModels.isFetching || openRouterModels.isFetching}
                   value={textModel ? textProvider + '|' + textModel : undefined}
                   placeholder="Провайдер и модель"
                   onSearch={(value) => setModelSearch(value)}
@@ -245,16 +253,6 @@ export function ProductionPage() {
                     setTextProvider(provider === 'replicate' ? 'replicate' : 'openrouter');
                     setTextModel(value.slice(separator + 1));
                     setModelSearch('');
-                  }}
-                  onPopupScroll={(event) => {
-                    const target = event.currentTarget;
-                    if (
-                      target.scrollTop + target.clientHeight >= target.scrollHeight - 24 &&
-                      replicateModels.hasNextPage &&
-                      !replicateModels.isFetchingNextPage
-                    ) {
-                      void replicateModels.fetchNextPage();
-                    }
                   }}
                 />
                 <Button type="primary" onClick={() => create.mutate()} disabled={brief.trim().length < 10 || !textModel} loading={create.isPending}>Создать запуск</Button>

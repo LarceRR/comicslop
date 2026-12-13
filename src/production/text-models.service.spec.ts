@@ -8,8 +8,8 @@ function config(values: Record<string, string>): ConfigService {
 describe('TextModelsService', () => {
   afterEach(() => jest.restoreAllMocks());
 
-  it('only returns OpenRouter models explicitly marked free with zero prompt and completion pricing', async () => {
-    jest.spyOn(global, 'fetch').mockResolvedValue({
+  it('searches OpenRouter on the server and only returns free text models', async () => {
+    const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
       ok: true,
       json: async () => ({
         data: [
@@ -20,9 +20,16 @@ describe('TextModelsService', () => {
         ],
       }),
     } as Response);
-    const page = await new TextModelsService(config({})).list('openrouter');
+
+    const page = await new TextModelsService(config({})).list('openrouter', 'gpt');
+
     expect(page.models).toEqual([{ id: 'vendor/free:free', name: 'Free model' }]);
     expect(page.nextPage).toBeNull();
+    const requestedUrl = new URL(String(fetchMock.mock.calls[0]?.[0]));
+    expect(requestedUrl.origin + requestedUrl.pathname).toBe('https://openrouter.ai/api/v1/models');
+    expect(requestedUrl.searchParams.get('q')).toBe('gpt');
+    expect(requestedUrl.searchParams.get('limit')).toBe('1000');
+    expect(requestedUrl.searchParams.get('output_modalities')).toBe('text');
   });
 
   it('searches all public Replicate models instead of filtering only the current page', async () => {
@@ -37,7 +44,7 @@ describe('TextModelsService', () => {
     } as Response);
 
     const page = await new TextModelsService(config({ REPLICATE_API_TOKEN: 'test-token' }))
-      .list('replicate', undefined, 'gpt-oss');
+      .list('replicate', 'gpt-oss');
 
     expect(page.models.map((model) => model.id)).toEqual([
       'openai/gpt-oss-20b',
@@ -52,25 +59,12 @@ describe('TextModelsService', () => {
     }));
   });
 
-  it('returns the first Replicate page immediately with its continuation URL', async () => {
-    const fetchMock = jest.spyOn(global, 'fetch')
-      .mockResolvedValue({
-        ok: true,
-        json: async () => ({
-          results: [{ owner: 'first-owner', name: 'first-model' }],
-          next: 'https://api.replicate.com/v1/models?cursor=next-page-cursor',
-        }),
-      } as Response);
-
+  it('does not present a partial Replicate page as the complete catalogue', async () => {
+    const fetchMock = jest.spyOn(global, 'fetch');
     const page = await new TextModelsService(config({ REPLICATE_API_TOKEN: 'test-token' }))
       .list('replicate');
 
-    expect(page.models.map((model) => model.id)).toEqual(['first-owner/first-model']);
-    expect(page.nextPage).toBe('https://api.replicate.com/v1/models?cursor=next-page-cursor');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0]?.[1]?.headers).toEqual(expect.objectContaining({
-      Authorization: 'Bearer test-token',
-    }));
-    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('https://api.replicate.com/v1/models');
+    expect(page).toEqual({ models: [], nextPage: null });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

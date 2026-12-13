@@ -15,17 +15,22 @@ export interface TextModelPage {
 export class TextModelsService {
   constructor(@Inject(ConfigService) private readonly config: ConfigService) {}
 
-  async list(provider: 'replicate' | 'openrouter', nextPage?: string, search?: string): Promise<TextModelPage> {
+  async list(provider: 'replicate' | 'openrouter', search?: string): Promise<TextModelPage> {
+    const query = search?.trim();
     if (provider === 'replicate') {
-      const query = search?.trim();
-      if (query) return this.searchReplicateModels(query);
-      return this.replicateModels(nextPage);
+      return query
+        ? this.searchReplicateModels(query)
+        : { models: [], nextPage: null };
     }
-    return { models: await this.openRouterModels(), nextPage: null };
+    return { models: await this.openRouterModels(query), nextPage: null };
   }
 
-  private async openRouterModels(): Promise<TextModel[]> {
-    const response = await fetch('https://openrouter.ai/api/v1/models', {
+  private async openRouterModels(search?: string): Promise<TextModel[]> {
+    const url = new URL('https://openrouter.ai/api/v1/models');
+    url.searchParams.set('output_modalities', 'text');
+    url.searchParams.set('limit', '1000');
+    if (search) url.searchParams.set('q', search);
+    const response = await fetch(url, {
       headers: { Accept: 'application/json' },
       signal: AbortSignal.timeout(20_000),
     });
@@ -87,45 +92,7 @@ export class TextModelsService {
     return { models, nextPage: null };
   }
 
-  private async replicateModels(nextPage?: string): Promise<TextModelPage> {
-    const token = this.config.get<string>('REPLICATE_API_TOKEN');
-    if (!token) throw new ServiceUnavailableException('REPLICATE_API_TOKEN is required to load Replicate models.');
 
-    const baseUrl = new URL('https://api.replicate.com/v1/models');
-    const url = nextPage ? new URL(nextPage) : baseUrl;
-    if (url.origin !== baseUrl.origin || url.pathname !== baseUrl.pathname) {
-      throw new ServiceUnavailableException('Replicate returned invalid pagination data');
-    }
-
-    const response = await fetch(url, {
-      headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!response.ok) {
-      throw new ServiceUnavailableException(
-        `Unable to load Replicate models (HTTP ${response.status})`,
-      );
-    }
-
-    const body: unknown = await response.json();
-    if (!isRecord(body) || !Array.isArray(body.results)) {
-      throw new ServiceUnavailableException('Replicate returned an invalid model catalog');
-    }
-
-    const models = body.results.flatMap((value): TextModel[] => {
-      if (!isRecord(value) || typeof value.owner !== 'string' || typeof value.name !== 'string') {
-        return [];
-      }
-      const id = `${value.owner}/${value.name}`;
-      return [{ id, name: id }];
-    });
-    const next = typeof body.next === 'string' && body.next ? new URL(body.next, url) : null;
-    if (next && (next.origin !== baseUrl.origin || next.pathname !== baseUrl.pathname || next.href === url.href)) {
-      throw new ServiceUnavailableException('Replicate returned invalid pagination data');
-    }
-
-    return { models, nextPage: next?.href ?? null };
-  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
