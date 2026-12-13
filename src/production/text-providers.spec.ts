@@ -141,6 +141,8 @@ describe('Replicate generation providers', () => {
 
     try {
       await expect(provider.generateIdea('Create a social comic', {
+        generationRunId: 'run-id',
+        stage: 'idea_generation',
         textProvider: 'replicate',
         textModel: 'openai/gpt-oss-20b',
       })).rejects.toThrow('completed with an error');
