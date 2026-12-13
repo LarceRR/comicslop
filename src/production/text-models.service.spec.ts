@@ -36,9 +36,16 @@ describe('TextModelsService', () => {
     const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
       ok: true,
       json: async () => ({
-        results: [
-          { owner: 'openai', name: 'gpt-oss-20b' },
-          { owner: 'openai', name: 'gpt-oss-120b' },
+        query: 'gpt-oss',
+        models: [
+          {
+            model: { owner: 'openai', name: 'gpt-oss-20b' },
+            metadata: { score: 0.99, tags: ['language-model'] },
+          },
+          {
+            model: { owner: 'openai', name: 'gpt-oss-120b' },
+            metadata: { score: 0.98, tags: ['language-model'] },
+          },
         ],
       }),
     } as Response);
@@ -57,6 +64,20 @@ describe('TextModelsService', () => {
     expect(fetchMock.mock.calls[0]?.[1]?.headers).toEqual(expect.objectContaining({
       Authorization: 'Bearer test-token',
     }));
+  });
+
+  it('accepts the older flat Replicate search response while the API rolls forward', async () => {
+    jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        results: [{ owner: 'openai', name: 'gpt-oss-20b' }],
+      }),
+    } as Response);
+
+    const page = await new TextModelsService(config({ REPLICATE_API_TOKEN: 'test-token' }))
+      .list('replicate', 'gpt-oss');
+
+    expect(page.models).toEqual([{ id: 'openai/gpt-oss-20b', name: 'openai/gpt-oss-20b' }]);
   });
 
   it('does not present a partial Replicate page as the complete catalogue', async () => {
