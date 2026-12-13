@@ -178,7 +178,7 @@ describe('Replicate generation providers', () => {
     expect(wait).toHaveBeenCalledWith(prediction, { interval: 1000 });
     expect(predictionCreate).toHaveBeenCalledWith(expect.objectContaining({
       version: 'resolved-model-version',
-      input: expect.objectContaining({ prompt: expect.stringContaining('USER:\\nCreative brief:') }),
+      input: expect.objectContaining({ prompt: expect.stringContaining('USER:\nCreative brief:') }),
     }));
     expect(predictionCreate).toHaveBeenCalledTimes(1);
     expect(run).not.toHaveBeenCalled();
