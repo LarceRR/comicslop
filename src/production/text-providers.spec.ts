@@ -7,10 +7,17 @@ jest.mock('replicate', () => ({ __esModule: true, default: jest.fn() }));
 
 const replicateConstructor = Replicate as unknown as jest.MockedClass<typeof Replicate>;
 const run = jest.fn();
+const stream = jest.fn();
 const database = () => ({ query: jest.fn().mockResolvedValue({ rows: [] }) });
 
 function config(values: Record<string, string>): ConfigService {
   return { get: (key: string, fallback?: string) => values[key] ?? fallback } as unknown as ConfigService;
+}
+
+function replicateStream(events: Array<{ event: string; data: string }>) {
+  return (async function* () {
+    for (const event of events) yield { ...event, id: String(Math.random()) };
+  })();
 }
 
 function openRouterStreamResponse(events: unknown[]): Response {
@@ -30,34 +37,51 @@ describe('Replicate generation providers', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     run.mockReset();
-    replicateConstructor.mockImplementation(() => ({ run } as unknown as Replicate));
+    stream.mockReset();
+    replicateConstructor.mockImplementation(() => ({ run, stream } as unknown as Replicate));
   });
 
-  it('uses the configured text model and parses a social idea JSON object', async () => {
+  it('streams Replicate text chunks and parses the completed JSON response', async () => {
     const rawResponse = '{"topic":"A difficult everyday choice","audience":"Adults","emotionalTone":"Nostalgic","hook":"A familiar object reveals an old promise.","conflict":"A family must decide what to keep.","coreMessage":"Small memories matter.","sharePotential":"Many people recognize the feeling."}';
-    run.mockImplementationOnce(async (_model, _options, progress) => {
-      progress({ output: ['partial model response'] });
-      return [rawResponse];
-    });
+    const firstChunk = rawResponse.slice(0, 48);
+    const secondChunk = rawResponse.slice(48);
+    stream.mockImplementationOnce(() => replicateStream([
+      { event: 'output', data: firstChunk },
+      { event: 'output', data: secondChunk },
+      { event: 'done', data: '' },
+    ]));
     const provider = new MultiProviderTextGenerationProvider(config({
       REPLICATE_API_TOKEN: 'test-token',
-      REPLICATE_TEXT_MODEL: 'ibm-granite/granite-3.1-8b-instruct',
+      REPLICATE_TEXT_MODEL: 'openai/gpt-oss-20b',
     }), database() as never);
     const onRawResponse = jest.fn();
+    const onRequest = jest.fn();
     const idea = await provider.generateIdea('Create a social comic', {
       generationRunId: 'run-id',
       stage: 'idea_generation',
       textProvider: 'replicate',
+      textModel: 'openai/gpt-oss-20b',
+      onRequest,
       onRawResponse,
     });
+
     expect(idea.topic).toBe('A difficult everyday choice');
-    expect(onRawResponse).toHaveBeenNthCalledWith(1, ['partial model response']);
-    expect(onRawResponse).toHaveBeenLastCalledWith([rawResponse]);
-    expect(replicateConstructor).toHaveBeenCalledWith({ auth: 'test-token' });
-    expect(run).toHaveBeenCalledWith('ibm-granite/granite-3.1-8b-instruct', expect.objectContaining({
-      input: expect.objectContaining({ prompt: expect.stringContaining('USER:\nCreative brief:'), max_tokens: 1800 }),
-      wait: { mode: 'block', timeout: 60 },
+    expect(onRawResponse).toHaveBeenNthCalledWith(1, firstChunk);
+    expect(onRawResponse).toHaveBeenCalledWith(firstChunk + secondChunk);
+    expect(onRawResponse).toHaveBeenLastCalledWith(rawResponse);
+    expect(onRequest).toHaveBeenCalledWith(expect.objectContaining({
+      model: 'openai/gpt-oss-20b',
+      stream: true,
     }));
+    expect(stream).toHaveBeenCalledWith('openai/gpt-oss-20b', expect.objectContaining({
+      input: expect.objectContaining({
+        prompt: expect.stringContaining('USER:\\nCreative brief:'),
+        max_tokens: 1800,
+      }),
+      signal: expect.any(AbortSignal),
+    }));
+    expect(run).not.toHaveBeenCalled();
+    expect(replicateConstructor).toHaveBeenCalledWith({ auth: 'test-token' });
   });
 
   it('fails clearly when the Replicate token is missing', async () => {

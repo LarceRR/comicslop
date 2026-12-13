@@ -502,6 +502,14 @@ export class ProductionService {
     const run = claimed.rows[0];
     if (!run) return;
 
+    const heartbeat = setInterval(() => {
+      void this.database.query(
+        "UPDATE generation_runs SET updated_at = now() WHERE id = $1 AND status = 'running'",
+        [runId],
+      ).catch(() => undefined);
+    }, 30_000);
+    heartbeat.unref();
+
     try {
       let enabled = (await this.getPipelineSettings()).enabledStages;
       let idea = run.idea;
@@ -738,6 +746,8 @@ export class ProductionService {
       );
       await this.audit(this.database, 'generation.failed', runId, { error: message, retryable });
       throw error;
+    } finally {
+      clearInterval(heartbeat);
     }
   }
 

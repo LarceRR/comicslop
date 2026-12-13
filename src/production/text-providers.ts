@@ -264,46 +264,67 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
           top_p: parameters.top_p,
           stream: true,
         }
-      : { model, input: { prompt: actualPrompt, ...parameters }, wait: { mode: 'block', timeout: 60 } };
+      : { model, input: { prompt: actualPrompt, ...parameters }, stream: true };
     await context?.onRequest?.(modelRequest);
     const executionId = template
       ? await startPromptExecution(this.database, template, model, actualPrompt, variables, parameters, context)
       : undefined;
     const startedAt = Date.now();
     try {
-      let output: unknown;
+      let content: string;
       if (provider === 'openrouter') {
-        output = await this.runOpenRouter(model, systemPrompt, prompt, parameters, context?.onRawResponse);
+        content = await this.runOpenRouter(model, systemPrompt, prompt, parameters, context?.onRawResponse);
       } else {
-        let progressUpdates: Promise<void> = Promise.resolve();
-        let progressFailed = false;
-        let progressError: unknown;
-        output = await this.getClient().run(model as Parameters<Replicate['run']>[0], {
-            input: { prompt: actualPrompt, ...parameters },
-            wait: { mode: 'block', timeout: 60 },
-          }, (prediction) => {
-            if (prediction.output === undefined || prediction.output === null) return;
-            progressUpdates = progressUpdates.then(async () => {
-              if (progressFailed) return;
-              try {
-                await context?.onRawResponse?.(prediction.output);
-              } catch (error) {
-                progressFailed = true;
-                progressError = error;
-              }
-            });
-          });
-        await progressUpdates;
-        if (progressFailed) throw progressError;
+        content = await this.runReplicateStream(model, actualPrompt, parameters, context?.onRawResponse);
       }
-      if (provider !== 'openrouter') await context?.onRawResponse?.(output);
-      const content = provider === 'openrouter' ? output as string : outputText(output);
+      await context?.onRawResponse?.(content);
       await finishPromptExecution(this.database, executionId, startedAt, 'completed');
       return content;
     } catch (error) {
       await finishPromptExecution(this.database, executionId, startedAt, 'failed');
       throw error;
     }
+  }
+
+  private async runReplicateStream(
+    model: string,
+    prompt: string,
+    parameters: { temperature: number; max_tokens: number; min_tokens: number; top_p: number; top_k: number },
+    onRawResponse?: GenerationPromptContext['onRawResponse'],
+  ): Promise<string> {
+    const client = this.getClient();
+    const signal = AbortSignal.timeout(8 * 60 * 1000);
+    let content = '';
+    let receivedDone = false;
+
+    for await (const event of client.stream(model as Parameters<Replicate['stream']>[0], {
+      input: { prompt, ...parameters },
+      signal,
+    })) {
+      if (event.event === 'output') {
+        content += event.data;
+        await onRawResponse?.(content);
+        continue;
+      }
+
+      if (event.event === 'error') {
+        const detail = typeof event.data === 'string' ? event.data.slice(0, 1000) : 'Unknown Replicate stream error';
+        throw new Error('Replicate text stream failed: ' + detail);
+      }
+
+      if (event.event === 'done') {
+        receivedDone = true;
+      }
+    }
+
+    if (!receivedDone) {
+      throw new Error('Replicate text stream ended before its done event');
+    }
+    if (!content.trim()) {
+      throw new Error('Replicate text stream completed without textual output');
+    }
+
+    return content;
   }
 
   private async runOpenRouter(

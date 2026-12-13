@@ -99,13 +99,17 @@ export class ProductionQueueRuntime implements OnModuleInit, OnModuleDestroy {
       client = await this.database.connect();
       await client.query('BEGIN');
       const stale = await client.query<{ id: string; pause_requested: boolean }>(
-        "SELECT id, pause_requested FROM generation_runs WHERE status = 'running' AND updated_at < now() - interval '60 minutes' ORDER BY updated_at LIMIT 25 FOR UPDATE SKIP LOCKED",
+        "SELECT id, pause_requested FROM generation_runs WHERE status = 'running' AND updated_at < now() - interval '2 minutes' ORDER BY updated_at LIMIT 25 FOR UPDATE SKIP LOCKED",
       );
       for (const row of stale.rows) {
         const recoveredStatus = row.pause_requested ? 'paused' : 'queued';
         await client.query(
-          "UPDATE generation_runs SET status = $2, pause_requested = false, pause_reason = CASE WHEN $2 = 'paused' THEN 'user' ELSE 'worker_recovery' END, error_message = 'Recovered after worker interruption; continuing the same generation run.', updated_at = now() WHERE id = $1 AND status = 'running'",
-          [row.id, recoveredStatus],
+          "UPDATE generation_stage_runs SET status = 'failed', error_message = 'Worker interrupted before this stage completed; the run will resume from the last saved checkpoint.', finished_at = now() WHERE generation_run_id = $1 AND status = 'started'",
+          [row.id],
+        );
+        await client.query(
+          "UPDATE generation_runs SET status = $2, current_stage = $3, pause_requested = false, pause_reason = CASE WHEN $2 = 'paused' THEN 'user' ELSE 'worker_recovery' END, error_message = 'Recovered after worker interruption; continuing the same generation run.', updated_at = now() WHERE id = $1 AND status = 'running'",
+          [row.id, recoveredStatus, recoveredStatus],
         );
         if (!row.pause_requested) {
           await client.query(
