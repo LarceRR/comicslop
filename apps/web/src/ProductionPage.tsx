@@ -46,7 +46,7 @@ function StageOutputView({ input, value, status }: { input: unknown; value: unkn
       </Card>
     </Col>
     <Col xs={24} lg={8}>
-      <Card size="small" title="RAW-ответ модели · stream" styles={{ body: { padding: 8 } }}>
+      <Card size="small" title="RAW-ответ модели" styles={{ body: { padding: 8 } }}>
         {rawModelResponse === undefined
           ? <Typography.Text type="secondary">{status === 'started' ? 'Ожидание потока ответа…' : 'Провайдер не передал текст ответа'}</Typography.Text>
           : typeof rawModelResponse === 'string'
@@ -74,17 +74,19 @@ export function ProductionPage() {
   const [brief, setBrief] = useState('Придумай случайную оригинальную социальную историю с сильным эмоциональным эффектом. Самостоятельно выбери жизненную тему, конфликт и тон.');
   const [textProvider, setTextProvider] = useState<TextProvider>('openrouter');
   const [textModel, setTextModel] = useState('');
+  const [modelSearch, setModelSearch] = useState('');
   const [rating, setRating] = useState(0);
   const [feedback, setFeedback] = useState('');
   const [messageApi, contextHolder] = message.useMessage();
 
   const runs = useQuery({ queryKey: ['runs'], queryFn: () => api<Run[]>('/api/v1/production/runs?limit=50'), refetchInterval: 3000 });
   const replicateModels = useInfiniteQuery({
-    queryKey: ['text-models', 'replicate'],
+    queryKey: ['text-models', 'replicate', modelSearch],
     initialPageParam: null as string | null,
     queryFn: ({ pageParam }) => {
       const next = pageParam ? '&next=' + encodeURIComponent(pageParam) : '';
-      return api<TextModelPage>('/api/v1/production/text-models?provider=replicate' + next);
+      const search = modelSearch.trim() ? '&search=' + encodeURIComponent(modelSearch.trim()) : '';
+      return api<TextModelPage>('/api/v1/production/text-models?provider=replicate' + next + search);
     },
     getNextPageParam: (lastPage) => lastPage.nextPage,
     staleTime: 300_000,
@@ -106,10 +108,10 @@ export function ProductionPage() {
   const openRouterModelList = openRouterModels.data?.models ?? [];
   useEffect(() => {
     const models = textProvider === 'openrouter' ? openRouterModelList : replicateModelList;
-    if (models?.length && !models.some((model) => model.id === textModel)) {
+    if (!modelSearch.trim() && models?.length && !models.some((model) => model.id === textModel)) {
       setTextModel(models[0].id);
     }
-  }, [textProvider, textModel, openRouterModelList, replicateModelList]);
+  }, [textProvider, textModel, modelSearch, openRouterModelList, replicateModelList]);
   useEffect(() => {
     if (content.data) {
       setRating(Number(content.data.rating ?? 0));
@@ -231,11 +233,13 @@ export function ProductionPage() {
                   loading={replicateModels.isLoading || openRouterModels.isLoading}
                   value={textModel ? textProvider + '|' + textModel : undefined}
                   placeholder="Провайдер и модель"
+                  onSearch={(value) => setModelSearch(value)}
                   onChange={(value: string) => {
                     const separator = value.indexOf('|');
                     const provider = value.slice(0, separator);
                     setTextProvider(provider === 'replicate' ? 'replicate' : 'openrouter');
                     setTextModel(value.slice(separator + 1));
+                    setModelSearch('');
                   }}
                   onPopupScroll={(event) => {
                     const target = event.currentTarget;

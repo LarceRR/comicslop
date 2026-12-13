@@ -25,6 +25,33 @@ describe('TextModelsService', () => {
     expect(page.nextPage).toBeNull();
   });
 
+  it('searches all public Replicate models instead of filtering only the current page', async () => {
+    const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        results: [
+          { owner: 'openai', name: 'gpt-oss-20b' },
+          { owner: 'openai', name: 'gpt-oss-120b' },
+        ],
+      }),
+    } as Response);
+
+    const page = await new TextModelsService(config({ REPLICATE_API_TOKEN: 'test-token' }))
+      .list('replicate', undefined, 'gpt-oss');
+
+    expect(page.models.map((model) => model.id)).toEqual([
+      'openai/gpt-oss-20b',
+      'openai/gpt-oss-120b',
+    ]);
+    expect(page.nextPage).toBeNull();
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      'https://api.replicate.com/v1/search?query=gpt-oss&limit=50',
+    );
+    expect(fetchMock.mock.calls[0]?.[1]?.headers).toEqual(expect.objectContaining({
+      Authorization: 'Bearer test-token',
+    }));
+  });
+
   it('returns the first Replicate page immediately with its continuation URL', async () => {
     const fetchMock = jest.spyOn(global, 'fetch')
       .mockResolvedValue({

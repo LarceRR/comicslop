@@ -38,11 +38,12 @@ export class ProductionController {
   textModelCatalog(
     @Query('provider') provider: string | undefined,
     @Query('next') next: string | undefined,
+    @Query('search') search: string | undefined,
   ) {
     if (provider !== 'replicate' && provider !== 'openrouter') {
       throw new BadRequestException('provider must be replicate or openrouter');
     }
-    return this.textModels.list(provider, next);
+    return this.textModels.list(provider, next, search);
   }
 
   @Post('runs')

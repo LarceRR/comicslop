@@ -15,8 +15,12 @@ export interface TextModelPage {
 export class TextModelsService {
   constructor(@Inject(ConfigService) private readonly config: ConfigService) {}
 
-  async list(provider: 'replicate' | 'openrouter', nextPage?: string): Promise<TextModelPage> {
-    if (provider === 'replicate') return this.replicateModels(nextPage);
+  async list(provider: 'replicate' | 'openrouter', nextPage?: string, search?: string): Promise<TextModelPage> {
+    if (provider === 'replicate') {
+      const query = search?.trim();
+      if (query) return this.searchReplicateModels(query);
+      return this.replicateModels(nextPage);
+    }
     return { models: await this.openRouterModels(), nextPage: null };
   }
 
@@ -49,6 +53,38 @@ export class TextModelsService {
       if (second.id === configuredModel) return 1;
       return first.name.localeCompare(second.name);
     });
+  }
+
+  private async searchReplicateModels(query: string): Promise<TextModelPage> {
+    const token = this.config.get<string>('REPLICATE_API_TOKEN');
+    if (!token) throw new ServiceUnavailableException('REPLICATE_API_TOKEN is required to search Replicate models.');
+
+    const url = new URL('https://api.replicate.com/v1/search');
+    url.searchParams.set('query', query);
+    url.searchParams.set('limit', '50');
+    const response = await fetch(url, {
+      headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok) {
+      throw new ServiceUnavailableException(
+        `Unable to search Replicate models (HTTP ${response.status})`,
+      );
+    }
+
+    const body: unknown = await response.json();
+    if (!isRecord(body) || !Array.isArray(body.results)) {
+      throw new ServiceUnavailableException('Replicate returned an invalid model search result');
+    }
+
+    const models = body.results.flatMap((value): TextModel[] => {
+      if (!isRecord(value) || typeof value.owner !== 'string' || typeof value.name !== 'string') {
+        return [];
+      }
+      const id = `${value.owner}/${value.name}`;
+      return [{ id, name: id }];
+    });
+    return { models, nextPage: null };
   }
 
   private async replicateModels(nextPage?: string): Promise<TextModelPage> {

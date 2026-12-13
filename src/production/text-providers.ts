@@ -280,27 +280,96 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
   ): Promise<string> {
     const client = this.getClient();
     const signal = AbortSignal.timeout(8 * 60 * 1000);
+    const prediction = await client.predictions.create({
+      model,
+      input: { prompt, ...parameters },
+      stream: true,
+      signal,
+    });
+
+    if (!prediction.urls.stream) {
+      const completed = await client.wait(prediction, { interval: 1000 });
+      const content = replicateOutputText(completed.output);
+      if (!content.trim()) {
+        throw new Error('Replicate prediction completed without textual output');
+      }
+      await onRawResponse?.(content);
+      return content;
+    }
+
+    const token = this.config.get<string>('REPLICATE_API_TOKEN');
+    if (!token) {
+      throw new ServiceUnavailableException('REPLICATE_API_TOKEN is required to stream text output.');
+    }
+    const response = await fetch(prediction.urls.stream, {
+      headers: {
+        Accept: 'text/event-stream',
+        Authorization: `Bearer ${token}`,
+      },
+      signal,
+    });
+    if (!response.ok) {
+      const detail = await response.text();
+      throw new Error(`Replicate text stream failed (HTTP ${response.status}): ${detail.slice(0, 1000)}`);
+    }
+    if (!response.body) {
+      throw new Error('Replicate returned an empty text stream');
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let pending = '';
+    let eventName = 'message';
+    let dataLines: string[] = [];
     let content = '';
     let receivedDone = false;
 
-    for await (const event of client.stream(model as Parameters<Replicate['stream']>[0], {
-      input: { prompt, ...parameters },
-      signal,
-    })) {
-      if (event.event === 'output') {
-        content += event.data;
+    const dispatchEvent = async () => {
+      if (dataLines.length === 0) {
+        eventName = 'message';
+        return;
+      }
+      const data = dataLines.join('\n');
+      if (eventName === 'output') {
+        content += data;
         await onRawResponse?.(content);
-        continue;
-      }
-
-      if (event.event === 'error') {
-        const detail = typeof event.data === 'string' ? event.data.slice(0, 1000) : 'Unknown Replicate stream error';
-        throw new Error('Replicate text stream failed: ' + detail);
-      }
-
-      if (event.event === 'done') {
+      } else if (eventName === 'error') {
+        throw new Error('Replicate text stream failed: ' + data.slice(0, 1000));
+      } else if (eventName === 'done') {
         receivedDone = true;
       }
+      eventName = 'message';
+      dataLines = [];
+    };
+
+    const consumeLine = async (line: string) => {
+      if (!line) {
+        await dispatchEvent();
+      } else if (line.startsWith(':')) {
+        return;
+      } else if (line.startsWith('event:')) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trimStart());
+      }
+    };
+
+    try {
+      while (!receivedDone) {
+        const { done, value } = await reader.read();
+        pending += decoder.decode(value, { stream: !done });
+        let lineBreak = pending.indexOf('\n');
+        while (lineBreak >= 0 && !receivedDone) {
+          await consumeLine(pending.slice(0, lineBreak).replace(/\r$/, ''));
+          pending = pending.slice(lineBreak + 1);
+          lineBreak = pending.indexOf('\n');
+        }
+        if (done) break;
+      }
+      if (pending) await consumeLine(pending.replace(/\r$/, ''));
+      await dispatchEvent();
+    } finally {
+      await reader.cancel().catch(() => undefined);
     }
 
     if (!receivedDone) {
@@ -309,7 +378,6 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
     if (!content.trim()) {
       throw new Error('Replicate text stream completed without textual output');
     }
-
     return content;
   }
 
@@ -440,6 +508,29 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
     this.client = new Replicate({ auth: token });
     return this.client;
   }
+}
+
+function replicateOutputText(output: unknown): string {
+  if (typeof output === 'string') return output;
+  if (Array.isArray(output)) {
+    return output.map((part) => {
+      if (typeof part === 'string') return part;
+      if (part === null || part === undefined) return '';
+      if (isRecord(part)) {
+        for (const key of ['text', 'content', 'output', 'completion']) {
+          if (typeof part[key] === 'string') return part[key] as string;
+        }
+      }
+      return JSON.stringify(part);
+    }).join('');
+  }
+  if (isRecord(output)) {
+    for (const key of ['text', 'content', 'output', 'completion']) {
+      if (typeof output[key] === 'string') return output[key] as string;
+    }
+    return JSON.stringify(output);
+  }
+  throw new Error('Replicate returned an unsupported text output format');
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
