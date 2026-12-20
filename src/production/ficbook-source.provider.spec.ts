@@ -9,14 +9,14 @@ import { Test } from '@nestjs/testing';
 import { chromium, type BrowserContext, type Page } from 'patchright';
 import { FicbookSourceProvider } from './ficbook-source.provider';
 
-function createImportPage(confirmAge: boolean, confirmationLabel = 'Мне есть 18 лет') {
+function createImportPage(confirmAge: boolean, confirmationLabel = 'Да, мне есть 18') {
   let currentUrl = 'about:blank';
   let ageNoticeVisible = true;
   let chapterTextReads = 0;
 
   const confirmation = {
     first: () => confirmation,
-    count: jest.fn(async () => confirmAge && /^\s*(?:мне есть|мне исполнилось|мне уже|я старше)\s+18(?:\s+лет)?\s*$/i.test(confirmationLabel) ? 1 : 0),
+    count: jest.fn(async () => confirmAge && /^\s*(?:да[,!:\s]+)?(?:мне есть|мне исполнилось|мне уже|я старше)\s+18(?:\s+лет)?\s*$/i.test(confirmationLabel) ? 1 : 0),
     click: jest.fn(async () => { ageNoticeVisible = false; }),
   };
   const notice = {
@@ -26,9 +26,15 @@ function createImportPage(confirmAge: boolean, confirmationLabel = 'Мне ес�
     }),
   };
   const dialog = {
+    isVisible: jest.fn(async () => ageNoticeVisible),
+    waitFor: notice.waitFor,
     getByText: (pattern: RegExp) => {
       if (pattern.source.includes('текст фанфика')) return notice;
       if (pattern.test(confirmationLabel)) return confirmation;
+      return { first: () => ({ count: async () => 0, click: async () => undefined }) };
+    },
+    getByRole: (role: string, options?: { name?: RegExp }) => {
+      if (role === 'button' && options?.name?.test(confirmationLabel)) return confirmation;
       return { first: () => ({ count: async () => 0, click: async () => undefined }) };
     },
   };
@@ -73,6 +79,7 @@ function createImportPage(confirmAge: boolean, confirmationLabel = 'Мне ес�
       return { first: () => ({ count: async () => 0 }) };
     }),
     locator: jest.fn((selector: string) => {
+      if (selector === '#adultCoverWarning') return dialog;
       if (selector.startsWith('a[href*="/readfic/12345/"]')) {
         return { evaluateAll: async () => [] };
       }
