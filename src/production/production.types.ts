@@ -19,7 +19,20 @@ export interface GeneratedImage {
   mimeType: 'image/png' | 'image/jpeg';
 }
 
+export interface FicbookStorySourceContext {
+  type: 'ficbook';
+  workId: string;
+  title: string;
+  author: string | null;
+  fandoms: string[];
+  tags: string[];
+  chaptersCount?: number;
+}
+
 export interface GenerationPromptContext {
+  storySource?: FicbookStorySourceContext;
+  sourceText?: string;
+  additionalSystemInstructions?: string;
   generationRunId: string;
   stage: string;
   textProvider?: TextProviderId;
