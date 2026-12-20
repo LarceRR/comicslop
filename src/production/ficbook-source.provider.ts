@@ -2,12 +2,13 @@ import {
   BadRequestException,
   ConflictException,
   HttpException,
+  Inject,
   Injectable,
   type OnModuleDestroy,
   PayloadTooLargeException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import type { ConfigService } from '@nestjs/config';
+import { ConfigService } from '@nestjs/config';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { chromium, type BrowserContext, type Page } from 'patchright';
@@ -37,7 +38,7 @@ export class FicbookSourceProvider implements OnModuleDestroy {
   private lastNavigationAt = 0;
   private operationTail: Promise<void> = Promise.resolve();
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(@Inject(ConfigService) private readonly config: ConfigService) {}
 
   async onModuleDestroy(): Promise<void> {
     await this.context?.close().catch(() => undefined);

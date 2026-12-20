@@ -4,6 +4,8 @@ jest.mock('patchright', () => ({
   },
 }));
 
+import { ConfigService } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
 import { chromium, type BrowserContext, type Page } from 'patchright';
 import { FicbookSourceProvider } from './ficbook-source.provider';
 
@@ -55,6 +57,21 @@ function createPage(cardsByPage: Record<number, unknown[]>) {
 
   return { page: page as unknown as Page, goto };
 }
+
+describe('FicbookSourceProvider Nest dependency injection', () => {
+  it('resolves ConfigService from the Nest provider container', async () => {
+    const config = { get: jest.fn() };
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        FicbookSourceProvider,
+        { provide: ConfigService, useValue: config },
+      ],
+    }).compile();
+
+    expect(moduleRef.get(FicbookSourceProvider)).toBeInstanceOf(FicbookSourceProvider);
+    await moduleRef.close();
+  });
+});
 
 describe('FicbookSourceProvider search pagination', () => {
   const launch = chromium.launchPersistentContext as jest.Mock;
