@@ -574,7 +574,7 @@ describe('Replicate generation providers', () => {
         { choices: [{ delta: { content: rawResponse } }] },
       ]) as Response,
     );
-    const query = jest.fn(async (sql: string, _values?: unknown[]) => {
+    const query = jest.fn(async (sql: string) => {
       if (sql.includes('SELECT p.id AS prompt_id')) {
         return {
           rows: [{
