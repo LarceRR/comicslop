@@ -4,6 +4,7 @@ import type { Pool } from 'pg';
 import sharp from 'sharp';
 import { DATABASE_POOL } from '../infrastructure/database/database.constants';
 import Replicate from 'replicate';
+import type { Prediction } from 'replicate';
 import {
   comicDraftSchema,
   comicIdeaSchema,
@@ -91,7 +92,7 @@ async function startPromptExecution(
   context?: GenerationPromptContext,
 ): Promise<string> {
   const result = await database.query<{ id: string }>(
-    "INSERT INTO prompt_executions (prompt_id, version_id, generation_run_id, actual_prompt, model, input_variables, parameters, result_reference) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8) RETURNING id",
+    'INSERT INTO prompt_executions (prompt_id, version_id, generation_run_id, actual_prompt, model, input_variables, parameters, result_reference) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8) RETURNING id',
     [
       prompt.prompt_id,
       prompt.version_id,
@@ -164,14 +165,28 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
   ) {}
 
   async generateIdea(brief: string, context?: GenerationPromptContext): Promise<ComicIdea> {
-    const content = await this.complete('Idea generation', IDEA_INSTRUCTIONS, 'Creative brief:\n' + brief, 1800, { brief }, context);
+    const content = await this.complete(
+      'Idea generation',
+      IDEA_INSTRUCTIONS,
+      'Creative brief:\n' + brief,
+      1800,
+      { brief },
+      context,
+    );
     const extracted = extractJson(content);
     await context?.onExtractedResponse?.(extracted);
     return comicIdeaSchema.parse(extracted);
   }
 
   async developStory(idea: ComicIdea, context?: GenerationPromptContext): Promise<ComicDraft> {
-    const content = await this.complete('Story development', STORY_INSTRUCTIONS, 'Approved concept:\n' + JSON.stringify(idea), 7000, { idea }, context);
+    const content = await this.complete(
+      'Story development',
+      STORY_INSTRUCTIONS,
+      'Approved concept:\n' + JSON.stringify(idea),
+      12000,
+      { idea },
+      context,
+    );
     const extracted = extractJson(content);
     await context?.onExtractedResponse?.(extracted);
     return comicDraftSchema.parse(extracted);
@@ -186,7 +201,7 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
       'Editorial review',
       EDITOR_INSTRUCTIONS,
       JSON.stringify({ story, previousDiagnostics: diagnostics }),
-      8000,
+      14000,
       { story, diagnostics },
       context,
     );
@@ -207,7 +222,10 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
     const extracted = extractJson(content);
     await context?.onExtractedResponse?.(extracted);
     const value = imagePromptsSchema.parse(extracted);
-    if (value.slides.length !== story.slides.length || value.slides.some((slide, index) => slide.order !== index + 1)) {
+    if (
+      value.slides.length !== story.slides.length ||
+      value.slides.some((slide, index) => slide.order !== index + 1)
+    ) {
       throw new Error('Prompt engineer must return one ordered image prompt per comic slide');
     }
     return value.slides;
@@ -223,45 +241,73 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
   ): Promise<string> {
     const provider = context?.textProvider ?? 'replicate';
     const template = await activePrompt(this.database, category);
-    const systemPrompt = template ? renderTemplate(template.prompt_text, variables) : fallbackInstructions;
+    const systemPrompt = template
+      ? renderTemplate(template.prompt_text, variables)
+      : fallbackInstructions;
     const templateModel = template?.model?.trim();
-    const configuredModel = provider === 'openrouter'
-      ? this.config.get<string>('OPENROUTER_TEXT_MODEL', 'meta-llama/llama-3.3-70b-instruct:free')
-      : this.config.get<string>('REPLICATE_TEXT_MODEL', 'ibm-granite/granite-3.1-8b-instruct');
-    const usableTemplateModel = provider === 'replicate' || templateModel?.endsWith(':free')
-      ? templateModel
-      : undefined;
+    const configuredModel =
+      provider === 'openrouter'
+        ? this.config.get<string>('OPENROUTER_TEXT_MODEL', 'meta-llama/llama-3.3-70b-instruct:free')
+        : this.config.get<string>('REPLICATE_TEXT_MODEL', 'ibm-granite/granite-3.1-8b-instruct');
+    const usableTemplateModel =
+      provider === 'replicate' || templateModel?.endsWith(':free') ? templateModel : undefined;
     const model = context?.textModel?.trim() || usableTemplateModel || configuredModel;
     if (provider === 'openrouter' && !model.endsWith(':free')) {
       throw new Error('OpenRouter text generation only allows free models ending in :free');
     }
-    const parameters = { temperature: 0.55, max_tokens: maxTokens, min_tokens: 0, top_p: 0.9, top_k: 50 };
+    const parameters = {
+      temperature: 0.55,
+      max_tokens: maxTokens,
+      min_tokens: 0,
+      top_p: 0.9,
+      top_k: 50,
+    };
     const actualPrompt = 'SYSTEM:\n' + systemPrompt + '\n\nUSER:\n' + prompt;
     const messages = [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: prompt },
     ];
-    const modelRequest = provider === 'openrouter'
-      ? {
-          model,
-          messages,
-          temperature: parameters.temperature,
-          max_tokens: parameters.max_tokens,
-          top_p: parameters.top_p,
-          stream: true,
-        }
-      : { model, input: { prompt: actualPrompt, ...parameters }, stream: true };
+    const modelRequest =
+      provider === 'openrouter'
+        ? {
+            model,
+            messages,
+            temperature: parameters.temperature,
+            max_tokens: parameters.max_tokens,
+            top_p: parameters.top_p,
+            stream: true,
+          }
+        : { model, input: { prompt: actualPrompt, ...parameters }, stream: true };
     await context?.onRequest?.(modelRequest);
     const executionId = template
-      ? await startPromptExecution(this.database, template, model, actualPrompt, variables, parameters, context)
+      ? await startPromptExecution(
+          this.database,
+          template,
+          model,
+          actualPrompt,
+          variables,
+          parameters,
+          context,
+        )
       : undefined;
     const startedAt = Date.now();
     try {
       let content: string;
       if (provider === 'openrouter') {
-        content = await this.runOpenRouter(model, systemPrompt, prompt, parameters, context?.onRawResponse);
+        content = await this.runOpenRouter(
+          model,
+          systemPrompt,
+          prompt,
+          parameters,
+          context?.onRawResponse,
+        );
       } else {
-        content = await this.runReplicateStream(model, actualPrompt, parameters, context?.onRawResponse);
+        content = await this.runReplicateStream(
+          model,
+          actualPrompt,
+          parameters,
+          context?.onRawResponse,
+        );
       }
       await context?.onRawResponse?.(content);
       await finishPromptExecution(this.database, executionId, startedAt, 'completed');
@@ -275,7 +321,13 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
   private async runReplicateStream(
     model: string,
     prompt: string,
-    parameters: { temperature: number; max_tokens: number; min_tokens: number; top_p: number; top_k: number },
+    parameters: {
+      temperature: number;
+      max_tokens: number;
+      min_tokens: number;
+      top_p: number;
+      top_k: number;
+    },
     onRawResponse?: GenerationPromptContext['onRawResponse'],
   ): Promise<string> {
     const client = this.getClient();
@@ -305,32 +357,35 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
     });
 
     if (!prediction.urls.stream) {
-      const completed = await client.wait(prediction, { interval: 1000 });
-      const content = replicateOutputText(completed.output);
-      if (!content.trim()) {
-        throw new Error('Replicate prediction completed without textual output');
-      }
-      await onRawResponse?.(content);
-      return content;
+      return this.getCompletedPredictionText(client, prediction, signal, onRawResponse);
     }
 
     const token = this.config.get<string>('REPLICATE_API_TOKEN');
     if (!token) {
-      throw new ServiceUnavailableException('REPLICATE_API_TOKEN is required to stream text output.');
+      throw new ServiceUnavailableException(
+        'REPLICATE_API_TOKEN is required to stream text output.',
+      );
     }
-    const response = await fetch(prediction.urls.stream, {
-      headers: {
-        Accept: 'text/event-stream',
-        Authorization: `Bearer ${token}`,
-      },
-      signal,
-    });
-    if (!response.ok) {
-      const detail = await response.text();
-      throw new Error(`Replicate text stream failed (HTTP ${response.status}): ${detail.slice(0, 1000)}`);
-    }
-    if (!response.body) {
-      throw new Error('Replicate returned an empty text stream');
+    let response: Response;
+    try {
+      response = await fetch(prediction.urls.stream, {
+        headers: {
+          Accept: 'text/event-stream',
+          Authorization: `Bearer ${token}`,
+        },
+        signal,
+      });
+      if (!response.ok) {
+        const detail = await response.text();
+        throw new Error(
+          `Replicate text stream failed (HTTP ${response.status}): ${detail.slice(0, 1000)}`,
+        );
+      }
+      if (!response.body) {
+        throw new Error('Replicate returned an empty text stream');
+      }
+    } catch (error) {
+      return this.recoverReplicateTextStream(client, prediction, signal, onRawResponse, error);
     }
 
     const reader = response.body.getReader();
@@ -343,6 +398,10 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
 
     const dispatchEvent = async () => {
       if (dataLines.length === 0) {
+        if (eventName === 'done') receivedDone = true;
+        if (eventName === 'error') {
+          throw new Error('Replicate text stream returned an empty error event');
+        }
         eventName = 'message';
         return;
       }
@@ -360,7 +419,9 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
           completion = data;
         }
         if (isRecord(completion) && completion.reason === 'error') {
-          throw new Error('Replicate text prediction completed with an error: ' + data.slice(0, 1000));
+          throw new Error(
+            'Replicate text prediction completed with an error: ' + data.slice(0, 1000),
+          );
         }
         receivedDone = true;
       }
@@ -376,10 +437,12 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
       } else if (line.startsWith('event:')) {
         eventName = line.slice(6).trim();
       } else if (line.startsWith('data:')) {
-        dataLines.push(line.slice(5).trimStart());
+        const data = line.slice(5);
+        dataLines.push(data.startsWith(' ') ? data.slice(1) : data);
       }
     };
 
+    let streamError: unknown;
     try {
       while (!receivedDone) {
         const { done, value } = await reader.read();
@@ -394,16 +457,74 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
       }
       if (pending) await consumeLine(pending.replace(/\r$/, ''));
       await dispatchEvent();
+    } catch (error) {
+      streamError = error;
     } finally {
       await reader.cancel().catch(() => undefined);
     }
 
-    if (!receivedDone) {
-      throw new Error('Replicate text stream ended before its done event');
+    if (receivedDone && content.trim()) {
+      return content;
     }
+
+    return this.recoverReplicateTextStream(
+      client,
+      prediction,
+      signal,
+      onRawResponse,
+      streamError ??
+        new Error(
+          receivedDone
+            ? 'Replicate text stream completed without textual output'
+            : 'Replicate text stream ended before its done event',
+        ),
+    );
+  }
+
+  private async recoverReplicateTextStream(
+    client: Replicate,
+    prediction: Prediction,
+    signal: AbortSignal,
+    onRawResponse: GenerationPromptContext['onRawResponse'] | undefined,
+    streamError: unknown,
+  ): Promise<string> {
+    try {
+      return await this.getCompletedPredictionText(client, prediction, signal, onRawResponse);
+    } catch (recoveryError) {
+      const streamFailure =
+        streamError instanceof Error ? streamError.message : String(streamError);
+      const recoveryFailure =
+        recoveryError instanceof Error ? recoveryError.message : String(recoveryError);
+      throw new Error(
+        `Replicate prediction ${prediction.id} text stream could not be completed (${streamFailure}); retrieving the prediction result also failed (${recoveryFailure})`,
+      );
+    }
+  }
+
+  private async getCompletedPredictionText(
+    client: Replicate,
+    prediction: Prediction,
+    signal: AbortSignal,
+    onRawResponse?: GenerationPromptContext['onRawResponse'],
+  ): Promise<string> {
+    let completed = prediction;
+    while (completed.status === 'starting' || completed.status === 'processing') {
+      completed = await client.predictions.get(prediction.id, { signal });
+      if (completed.status === 'starting' || completed.status === 'processing') {
+        await new Promise<void>((resolve) => setTimeout(resolve, 1000));
+      }
+    }
+    if (completed.status !== 'succeeded') {
+      const detail = completed.error === undefined ? '' : `: ${JSON.stringify(completed.error)}`;
+      throw new Error(
+        `Replicate prediction ${prediction.id} ended with status ${completed.status}${detail}`,
+      );
+    }
+    const content = replicateOutputText(completed.output);
     if (!content.trim()) {
-      throw new Error('Replicate text stream completed without textual output');
+      throw new Error(`Replicate prediction ${prediction.id} completed without textual output`);
     }
+    await onRawResponse?.(content);
     return content;
   }
 
@@ -411,12 +532,20 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
     model: string,
     systemPrompt: string,
     prompt: string,
-    parameters: { temperature: number; max_tokens: number; min_tokens: number; top_p: number; top_k: number },
+    parameters: {
+      temperature: number;
+      max_tokens: number;
+      min_tokens: number;
+      top_p: number;
+      top_k: number;
+    },
     onRawResponse?: GenerationPromptContext['onRawResponse'],
   ): Promise<string> {
     const token = this.config.get<string>('OPENROUTER_API_KEY');
     if (!token) {
-      throw new ServiceUnavailableException('OPENROUTER_API_KEY is required to generate comic text.');
+      throw new ServiceUnavailableException(
+        'OPENROUTER_API_KEY is required to generate comic text.',
+      );
     }
 
     const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
@@ -442,7 +571,9 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
     if (!response.ok) {
       const body = await response.text();
       await onRawResponse?.(body);
-      throw new Error(`OpenRouter request failed (HTTP ${response.status}): ${body.slice(0, 1000)}`);
+      throw new Error(
+        `OpenRouter request failed (HTTP ${response.status}): ${body.slice(0, 1000)}`,
+      );
     }
 
     if (!response.body) throw new Error('OpenRouter returned no streaming response body');
@@ -530,7 +661,10 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
   private getClient(): Replicate {
     if (this.client) return this.client;
     const token = this.config.get<string>('REPLICATE_API_TOKEN');
-    if (!token) throw new ServiceUnavailableException('REPLICATE_API_TOKEN is required to generate comic text.');
+    if (!token)
+      throw new ServiceUnavailableException(
+        'REPLICATE_API_TOKEN is required to generate comic text.',
+      );
     this.client = new Replicate({ auth: token });
     return this.client;
   }
@@ -539,16 +673,18 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
 function replicateOutputText(output: unknown): string {
   if (typeof output === 'string') return output;
   if (Array.isArray(output)) {
-    return output.map((part) => {
-      if (typeof part === 'string') return part;
-      if (part === null || part === undefined) return '';
-      if (isRecord(part)) {
-        for (const key of ['text', 'content', 'output', 'completion']) {
-          if (typeof part[key] === 'string') return part[key] as string;
+    return output
+      .map((part) => {
+        if (typeof part === 'string') return part;
+        if (part === null || part === undefined) return '';
+        if (isRecord(part)) {
+          for (const key of ['text', 'content', 'output', 'completion']) {
+            if (typeof part[key] === 'string') return part[key] as string;
+          }
         }
-      }
-      return JSON.stringify(part);
-    }).join('');
+        return JSON.stringify(part);
+      })
+      .join('');
   }
   if (isRecord(output)) {
     for (const key of ['text', 'content', 'output', 'completion']) {
@@ -572,13 +708,33 @@ export class ReplicateImageGenerationProvider implements ImageGenerationProvider
   ) {}
 
   async generateImage(prompt: string, context?: GenerationPromptContext): Promise<GeneratedImage> {
-    const model = (this.config.get<string>('REPLICATE_IMAGE_MODEL', 'kwaivgi/kling-v4-image')) as Parameters<Replicate['run']>[0];
+    const model = this.config.get<string>(
+      'REPLICATE_IMAGE_MODEL',
+      'kwaivgi/kling-v4-image',
+    ) as Parameters<Replicate['run']>[0];
     const template = await activePrompt(this.database, 'Image generation');
-    const imagePrompt = template ? renderTemplate(template.prompt_text, { image_prompt: prompt }) : prompt;
-    const finalPrompt = imagePrompt.includes(prompt) ? imagePrompt : imagePrompt + '\n\nVisual direction: ' + prompt;
-    const parameters = { result_type: 'single', num_images: 1, resolution: '2k', aspect_ratio: '9:16' };
+    const imagePrompt = template
+      ? renderTemplate(template.prompt_text, { image_prompt: prompt })
+      : prompt;
+    const finalPrompt = imagePrompt.includes(prompt)
+      ? imagePrompt
+      : imagePrompt + '\n\nVisual direction: ' + prompt;
+    const parameters = {
+      result_type: 'single',
+      num_images: 1,
+      resolution: '2k',
+      aspect_ratio: '9:16',
+    };
     const executionId = template
-      ? await startPromptExecution(this.database, template, model, finalPrompt, { image_prompt: prompt }, parameters, context)
+      ? await startPromptExecution(
+          this.database,
+          template,
+          model,
+          finalPrompt,
+          { image_prompt: prompt },
+          parameters,
+          context,
+        )
       : undefined;
     const startedAt = Date.now();
     try {
@@ -587,7 +743,12 @@ export class ReplicateImageGenerationProvider implements ImageGenerationProvider
         wait: { mode: 'block', timeout: 60 },
       });
       const first = Array.isArray(output) ? output[0] : output;
-      if (typeof first !== 'object' || first === null || !('blob' in first) || typeof first.blob !== 'function') {
+      if (
+        typeof first !== 'object' ||
+        first === null ||
+        !('blob' in first) ||
+        typeof first.blob !== 'function'
+      ) {
         throw new Error('Kling returned no downloadable image file');
       }
       const blob = await (first.blob as () => Promise<Blob>)();
@@ -607,7 +768,10 @@ export class ReplicateImageGenerationProvider implements ImageGenerationProvider
   private getClient(): Replicate {
     if (this.client) return this.client;
     const token = this.config.get<string>('REPLICATE_API_TOKEN');
-    if (!token) throw new ServiceUnavailableException('REPLICATE_API_TOKEN is required to generate comic images.');
+    if (!token)
+      throw new ServiceUnavailableException(
+        'REPLICATE_API_TOKEN is required to generate comic images.',
+      );
     this.client = new Replicate({ auth: token });
     return this.client;
   }
