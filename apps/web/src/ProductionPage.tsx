@@ -79,7 +79,7 @@ export function ProductionPage() {
   const [selectedId, setSelectedId] = useState('');
   const [brief, setBrief] = useState('Придумай случайную оригинальную социальную историю с сильным эмоциональным эффектом. Самостоятельно выбери жизненную тему, конфликт и тон.');
   const [sourceMode, setSourceMode] = useState<StorySourceMode>('manual');
-  const [sourceBrief, setSourceBrief] = useState('Адаптируй сюжет в самостоятельный комикс. Сохрани центральный конфликт и эмоциональную дугу, но переосмысли персонажей, место действия и диалоги.');
+  const [sourceBrief, setSourceBrief] = useState('Адаптируй сюжет фанфика в комикс. Сохрани важных персонажей, их отношения, место действия, ключевые события, центральный конфликт и эмоциональную дугу. Сожми историю до 3–6 слайдов, а реплики сформулируй своими словами.');
   const [ficbookQuery, setFicbookQuery] = useState('');
   const [ficbookExcludeTags, setFicbookExcludeTags] = useState<string[]>([]);
   const [ficbookIncludeTags, setFicbookIncludeTags] = useState<string[]>([]);
