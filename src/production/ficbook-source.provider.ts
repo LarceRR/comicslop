@@ -25,6 +25,7 @@ import {
 const BASE_URL = 'https://ficbook.net';
 const EMPTY_RESULTS_PATTERN = /ничего не найдено|фанфики не найдены|по вашему запросу ничего/i;
 const AGE_NOTICE_PATTERN = /текст фанфика не предназначен для лиц младше 18 лет/i;
+const AGE_CONFIRM_PATTERN = /^\s*(?:мне есть|мне исполнилось|мне уже|я старше)\s+18(?:\s+лет)?\s*$/i;
 
 interface ChapterLink {
   path: string;
@@ -386,10 +387,29 @@ export class FicbookSourceProvider implements OnModuleDestroy {
   }
 
   private async assertAgeNotice(browserPage: Page): Promise<void> {
-    const notice = browserPage.getByRole('dialog').getByText(AGE_NOTICE_PATTERN);
-    if ((await notice.count().catch(() => 0)) > 0) {
+    const dialog = browserPage.getByRole('dialog');
+    const notice = dialog.getByText(AGE_NOTICE_PATTERN);
+    if ((await notice.count().catch(() => 0)) === 0) return;
+
+    if (!this.config.get<boolean>('FICBOOK_CONFIRM_AGE_18_PLUS', false)) {
       throw new ConflictException(
-        'Ficbook требует ручного подтверждения предупреждения 18+. Импорт остановлен.',
+        'Ficbook требует подтверждения 18+. Для автоматического подтверждения владельцем 18+ установи FICBOOK_CONFIRM_AGE_18_PLUS=true.',
+      );
+    }
+
+    const confirmation = dialog.getByText(AGE_CONFIRM_PATTERN).first();
+    if ((await confirmation.count().catch(() => 0)) === 0) {
+      throw new ConflictException(
+        'Предупреждение Ficbook 18+ найдено, но подтверждающая кнопка «Мне есть 18 лет» не найдена. Импорт остановлен.',
+      );
+    }
+
+    await confirmation.click();
+    try {
+      await notice.waitFor({ state: 'hidden', timeout: 5_000 });
+    } catch {
+      throw new ConflictException(
+        'Ficbook не закрыл предупреждение 18+ после подтверждения. Импорт остановлен.',
       );
     }
   }

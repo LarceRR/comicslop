@@ -62,6 +62,10 @@ const environmentSchema = z
     ),
     OWNER_TIMEZONE: z.string().default('Europe/Amsterdam'),
     DAILY_GENERATION_QUOTA: z.coerce.number().int().min(1).max(24).default(4),
+    FICBOOK_CONFIRM_AGE_18_PLUS: z.preprocess(
+      (value) => (typeof value === 'string' ? value.toLowerCase() === 'true' : value),
+      z.boolean().default(false),
+    ),
     FICBOOK_ENABLED: z.preprocess(
       (value) => (typeof value === 'string' ? value.toLowerCase() === 'true' : value),
       z.boolean().default(true),

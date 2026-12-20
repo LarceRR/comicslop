@@ -9,6 +9,103 @@ import { Test } from '@nestjs/testing';
 import { chromium, type BrowserContext, type Page } from 'patchright';
 import { FicbookSourceProvider } from './ficbook-source.provider';
 
+function createImportPage(confirmAge: boolean, confirmationLabel = 'Мне есть 18 лет') {
+  let currentUrl = 'about:blank';
+  let ageNoticeVisible = true;
+  let chapterTextReads = 0;
+
+  const confirmation = {
+    first: () => confirmation,
+    count: jest.fn(async () => confirmAge && /^\s*(?:мне есть|мне исполнилось|мне уже|я старше)\s+18(?:\s+лет)?\s*$/i.test(confirmationLabel) ? 1 : 0),
+    click: jest.fn(async () => { ageNoticeVisible = false; }),
+  };
+  const notice = {
+    count: jest.fn(async () => ageNoticeVisible ? 1 : 0),
+    waitFor: jest.fn(async ({ state }: { state: string }) => {
+      if (state === 'hidden' && ageNoticeVisible) throw new Error('Age notice is still visible');
+    }),
+  };
+  const dialog = {
+    getByText: (pattern: RegExp) => {
+      if (pattern.source.includes('текст фанфика')) return notice;
+      if (pattern.test(confirmationLabel)) return confirmation;
+      return { first: () => ({ count: async () => 0, click: async () => undefined }) };
+    },
+  };
+  const chapterLink = {
+    count: jest.fn(async () => 1),
+    getAttribute: jest.fn(async () => '/readfic/12345/1'),
+    textContent: jest.fn(async () => 'Начать читать'),
+  };
+  const contentLocator = {
+    waitFor: jest.fn(async () => undefined),
+    count: jest.fn(async () => 1),
+    innerText: jest.fn(async () => {
+      chapterTextReads += 1;
+      return 'This is a sufficiently long chapter text used to verify that the source importer proceeds only after the age warning is confirmed. '.repeat(2);
+    }),
+  };
+  const headingLocator = { textContent: jest.fn(async () => 'Chapter 1') };
+
+  const goto = jest.fn(async (url: string) => {
+    currentUrl = url;
+    return { status: () => 200 };
+  });
+  const page = {
+    isClosed: () => false,
+    url: () => currentUrl,
+    title: async () => 'Ficbook',
+    goto,
+    evaluate: jest.fn(async () => ({
+      title: 'Test Ficbook work',
+      author: 'Test author',
+      fandoms: ['Original'],
+      pairings: null,
+      size: 'Мини',
+      tags: ['Драма'],
+      genre: null,
+      rating: 'R',
+      status: 'Завершён',
+    })),
+    getByRole: jest.fn((role: string) => {
+      if (role === 'dialog') return dialog;
+      if (role === 'link') return { first: () => chapterLink };
+      return { first: () => ({ count: async () => 0 }) };
+    }),
+    locator: jest.fn((selector: string) => {
+      if (selector.startsWith('a[href*="/readfic/12345/"]')) {
+        return { evaluateAll: async () => [] };
+      }
+      if (selector === 'h1') return { first: () => headingLocator };
+      if (selector.includes('#part_content')) return { first: () => contentLocator };
+      return {
+        first: () => ({
+          count: async () => 0,
+          waitFor: jest.fn(async () => undefined),
+          innerText: async () => '',
+          textContent: async () => '',
+        }),
+        count: async () => 0,
+      };
+    }),
+  };
+
+  const context = {
+    pages: () => [page],
+    newPage: jest.fn(async () => page),
+    on: jest.fn(),
+    close: jest.fn(async () => undefined),
+  };
+  return {
+    page: page as unknown as Page,
+    context: context as unknown as BrowserContext,
+    goto,
+    confirmation,
+    getChapterTextReads: () => chapterTextReads,
+    isAgeNoticeVisible: () => ageNoticeVisible,
+  };
+}
+
 function createPage(cardsByPage: Record<number, unknown[]>) {
   let currentUrl = 'about:blank';
   let currentPage = 1;
@@ -70,6 +167,74 @@ describe('FicbookSourceProvider Nest dependency injection', () => {
 
     expect(moduleRef.get(FicbookSourceProvider)).toBeInstanceOf(FicbookSourceProvider);
     await moduleRef.close();
+  });
+});
+
+describe('FicbookSourceProvider age warning', () => {
+  const launch = chromium.launchPersistentContext as jest.Mock;
+
+  beforeEach(() => {
+    launch.mockReset();
+  });
+
+  const createProvider = (confirmAge: boolean) => {
+    const fixture = createImportPage(true);
+    launch.mockResolvedValue(fixture.context);
+    const configValues: Record<string, unknown> = {
+      FICBOOK_ENABLED: true,
+      FICBOOK_CONFIRM_AGE_18_PLUS: confirmAge,
+      FICBOOK_PROFILE_DIR: '/tmp/comicslop-ficbook-age-test',
+      FICBOOK_HEADLESS: true,
+      FICBOOK_MIN_REQUEST_INTERVAL_MS: 0,
+      FICBOOK_MAX_CHAPTERS: 40,
+      FICBOOK_MAX_STORY_CHARS: 120_000,
+    };
+    const config = { get: (key: string, fallback?: unknown) => configValues[key] ?? fallback } as never;
+    return { provider: new FicbookSourceProvider(config), fixture };
+  };
+
+  it('does not make an age declaration unless the owner explicitly enables it', async () => {
+    const { provider, fixture } = createProvider(false);
+
+    await expect(provider.importWork('12345')).rejects.toThrow('FICBOOK_CONFIRM_AGE_18_PLUS=true');
+    expect(fixture.confirmation.click).not.toHaveBeenCalled();
+    expect(fixture.getChapterTextReads()).toBe(0);
+    await provider.onModuleDestroy();
+  });
+
+  it('clicks the affirmative 18+ confirmation and imports the chapter after the notice closes', async () => {
+    const { provider, fixture } = createProvider(true);
+
+    const imported = await provider.importWork('12345');
+
+    expect(fixture.confirmation.click).toHaveBeenCalledTimes(1);
+    expect(fixture.isAgeNoticeVisible()).toBe(false);
+    expect(fixture.getChapterTextReads()).toBeGreaterThan(0);
+    expect(imported.chapters).toHaveLength(1);
+    expect(imported.totalCharacters).toBeGreaterThan(80);
+    await provider.onModuleDestroy();
+  });
+
+  it('does not click a non-affirmative age-dialog option', async () => {
+    const fixture = createImportPage(true, 'Мне нет 18 лет');
+    launch.mockResolvedValue(fixture.context);
+    const config = {
+      get: (key: string, fallback?: unknown) => ({
+        FICBOOK_ENABLED: true,
+        FICBOOK_CONFIRM_AGE_18_PLUS: true,
+        FICBOOK_PROFILE_DIR: '/tmp/comicslop-ficbook-age-test',
+        FICBOOK_HEADLESS: true,
+        FICBOOK_MIN_REQUEST_INTERVAL_MS: 0,
+        FICBOOK_MAX_CHAPTERS: 40,
+        FICBOOK_MAX_STORY_CHARS: 120_000,
+      } as Record<string, unknown>)[key] ?? fallback,
+    } as never;
+    const provider = new FicbookSourceProvider(config);
+
+    await expect(provider.importWork('12345')).rejects.toThrow('подтверждающая кнопка');
+    expect(fixture.confirmation.click).not.toHaveBeenCalled();
+    expect(fixture.getChapterTextReads()).toBe(0);
+    await provider.onModuleDestroy();
   });
 });
 

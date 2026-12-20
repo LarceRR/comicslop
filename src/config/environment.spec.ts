@@ -16,6 +16,7 @@ describe('validateEnvironment', () => {
     expect(result.REPLICATE_IMAGE_MODEL).toBe('kwaivgi/kling-v4-image');
     expect(result.REPLICATE_IMAGE_RESOLUTION).toBe('2k');
     expect(result.FICBOOK_ENABLED).toBe(true);
+    expect(result.FICBOOK_CONFIRM_AGE_18_PLUS).toBe(false);
     expect(result.FICBOOK_HEADLESS).toBe(true);
     expect(result.FICBOOK_PROFILE_DIR).toBe('./var/ficbook-profile');
     expect(result.FICBOOK_MIN_REQUEST_INTERVAL_MS).toBe(3_000);
@@ -37,9 +38,11 @@ describe('validateEnvironment', () => {
       DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
       FICBOOK_ENABLED: 'false',
       FICBOOK_HEADLESS: 'false',
+      FICBOOK_CONFIRM_AGE_18_PLUS: 'true',
     });
     expect(disabled.FICBOOK_ENABLED).toBe(false);
     expect(disabled.FICBOOK_HEADLESS).toBe(false);
+    expect(disabled.FICBOOK_CONFIRM_AGE_18_PLUS).toBe(true);
     expect(() => validateEnvironment({
       DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
       FICBOOK_MAX_CHAPTERS: '0',
