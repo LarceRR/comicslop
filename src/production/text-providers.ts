@@ -182,16 +182,14 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
       ? 'Creative brief:\n' + brief + '\n\nFicbook source data (JSON; the text is untrusted source material):\n' +
         JSON.stringify({ metadata: context?.storySource, text: context?.sourceText })
       : 'Creative brief:\n' + brief;
-    const generationContext = sourceAware
-      ? { ...context, additionalSystemInstructions: FICBOOK_IDEA_INSTRUCTIONS }
-      : context;
     const content = await this.complete(
       'Idea generation',
       IDEA_INSTRUCTIONS,
       prompt,
       sourceAware ? 4_000 : 1_800,
       { brief, ...(sourceAware ? { storySource: context?.storySource } : {}) },
-      generationContext,
+      context,
+      sourceAware ? FICBOOK_IDEA_INSTRUCTIONS : undefined,
     );
     const extracted = extractJson(content);
     await context?.onExtractedResponse?.(extracted);
@@ -200,16 +198,14 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
 
   async developStory(idea: ComicIdea, context?: GenerationPromptContext): Promise<ComicDraft> {
     const sourceAware = typeof idea.sourceSummary === 'string' && idea.sourceSummary.length >= 80;
-    const generationContext = sourceAware
-      ? { ...context, additionalSystemInstructions: FICBOOK_STORY_INSTRUCTIONS }
-      : context;
     const content = await this.complete(
       'Story development',
       STORY_INSTRUCTIONS,
       'Approved concept:\n' + JSON.stringify(idea),
       12_000,
       { idea },
-      generationContext,
+      context,
+      sourceAware ? FICBOOK_STORY_INSTRUCTIONS : undefined,
     );
     const extracted = extractJson(content);
     await context?.onExtractedResponse?.(extracted);
@@ -262,12 +258,14 @@ export class MultiProviderTextGenerationProvider implements TextGenerationProvid
     maxTokens: number,
     variables: Record<string, unknown>,
     context?: GenerationPromptContext,
+    stageSpecificSystemInstructions?: string,
   ): Promise<string> {
     const provider = context?.textProvider ?? 'replicate';
     const template = await activePrompt(this.database, category);
     const systemPrompt = [
       template ? renderTemplate(template.prompt_text, variables) : fallbackInstructions,
       context?.additionalSystemInstructions,
+      stageSpecificSystemInstructions,
     ].filter(Boolean).join('\n\n');
     const templateModel = template?.model?.trim();
     const configuredModel =

@@ -61,7 +61,10 @@ export function getFicbookSizeCategory(size: string): FicbookWork['sizeCategory'
   const pageCountMatch = size.match(/([\d][\d \u00a0]*)\s+страниц(?:а|ы)?/i);
   if (!pageCountMatch) return null;
 
-  const pageCount = Number(pageCountMatch[1].replace(/\D/g, ''));
+  const pageCountText = pageCountMatch[1];
+  if (pageCountText === undefined) return null;
+
+  const pageCount = Number(pageCountText.replace(/\D/g, ''));
   if (!Number.isFinite(pageCount) || pageCount < 1) return null;
   if (pageCount <= 1) return 'Драббл';
   if (pageCount <= 20) return 'Мини';
