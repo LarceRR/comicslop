@@ -3,11 +3,11 @@ import {
   ConflictException,
   HttpException,
   Injectable,
-  OnModuleDestroy,
+  type OnModuleDestroy,
   PayloadTooLargeException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import type { ConfigService } from '@nestjs/config';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { chromium, type BrowserContext, type Page } from 'patchright';
