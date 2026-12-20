@@ -3,6 +3,7 @@ const methodDecorator = (): MethodDecorator => () => undefined;
 const parameterDecorator = (): ParameterDecorator => () => undefined;
 
 export const Injectable = classDecorator;
+export const Optional = (): ParameterDecorator => parameterDecorator();
 
 export const Controller = (...args: unknown[]): ClassDecorator => {
   void args;
@@ -68,6 +69,7 @@ export enum HttpStatus {
   NOT_FOUND = 404,
   CONFLICT = 409,
   TOO_MANY_REQUESTS = 429,
+  PAYLOAD_TOO_LARGE = 413,
   INTERNAL_SERVER_ERROR = 500,
   SERVICE_UNAVAILABLE = 503,
 }
@@ -126,6 +128,12 @@ export class TooManyRequestsException extends HttpException {
   constructor(message: string | Record<string, unknown> = 'Too many requests') {
     super(message, HttpStatus.TOO_MANY_REQUESTS);
     this.name = 'TooManyRequestsException';
+  }
+}
+export class PayloadTooLargeException extends HttpException {
+  constructor(message: string | Record<string, unknown> = 'Payload too large') {
+    super(message, HttpStatus.PAYLOAD_TOO_LARGE);
+    this.name = 'PayloadTooLargeException';
   }
 }
 export class ServiceUnavailableException extends HttpException {

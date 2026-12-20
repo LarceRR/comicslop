@@ -10,6 +10,7 @@
 
 ```bash
 npm install
+npx patchright install chromium
 cp .env.example .env
 docker compose up -d
 npm run build
@@ -37,6 +38,11 @@ Generate OWNER_PASSWORD_HASH using the command in .env.example and TOKEN_ENCRYPT
 | TOKEN_ENCRYPTION_KEY                                               | unset                            | Base64-encoded 32-byte key for social tokens and signed local media URLs                         |
 | OWNER_TIMEZONE                                                     | Europe/Amsterdam                 | Default IANA timezone before schedule settings are changed                                       |
 | DAILY_GENERATION_QUOTA                                             | 4                                | Default daily logical comic generation quota                                                     |
+| FICBOOK_ENABLED / FICBOOK_HEADLESS                                 | true / true                      | Enable source search and run Chromium in headless mode                                            |
+| FICBOOK_PROFILE_DIR                                                 | ./var/ficbook-profile             | Persistent Chromium profile and Ficbook session data                                              |
+| FICBOOK_MIN_REQUEST_INTERVAL_MS                                    | 3000                             | Minimum delay between Ficbook page navigations                                                    |
+| FICBOOK_MAX_SEARCH_PAGES / FICBOOK_MAX_CHAPTERS                    | 10 / 40                           | Bounds for search traversal and imported chapters                                                 |
+| FICBOOK_MAX_STORY_CHARS                                             | 120000                           | Maximum imported text size before the worker rejects the work                                     |
 | GENERATION_SCHEDULER_ENABLED                                       | true                             | Enables automatic schedule ticks                                                                 |
 | COMIC_DEFAULT_BRIEF                                                | built-in short comic brief       | Brief used by scheduled generation                                                               |
 | TEXT_PROVIDER / IMAGE_PROVIDER                                     | mock                             | mock or qwen provider selection                                                                  |
@@ -99,3 +105,12 @@ Media is normalized to JPEG during ingestion, EXIF orientation is applied and me
 ## Security
 
 Do not expose the container/API port publicly without TLS, restrictive CORS, owner authentication and a private network boundary. Never commit tokens, owner password hashes, encryption keys or signed URLs. The API and worker should run with least-privilege database, Redis and object-storage credentials.
+
+
+## Ficbook story source
+
+The production page has a source switch between a manual brief and Ficbook. Search supports required tags (all must match), excluded tags (any match rejects the work) and size categories. Search continues across result pages until it finds the requested number of accepted works or reaches `FICBOOK_MAX_SEARCH_PAGES`.
+
+After a work is selected, the generation run stores its Ficbook ID. The worker imports the available chapters before idea generation and persists the text checkpoint in the run's JSONB input. The import is bounded by `FICBOOK_MAX_CHAPTERS` and `FICBOOK_MAX_STORY_CHARS`; it fails rather than silently truncating a work. The original source text is not returned by the runs API or repeated in model-request logs.
+
+Chromium is installed by the Dockerfile. For local development, run `npx patchright install chromium` after installing npm dependencies. Keep `FICBOOK_PROFILE_DIR` on a persistent local volume if the Ficbook session must survive restarts. The profile contains browser session data and must never be committed. Cloudflare challenges and 18+ confirmations are not automated; the provider stops and reports them.

@@ -17,6 +17,21 @@ describe('validateEnvironment', () => {
     expect(result.REPLICATE_IMAGE_RESOLUTION).toBe('2k');
   });
 
+
+  it('applies Ficbook source defaults and validates its browser limits', () => {
+    const result = validateEnvironment({
+      DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
+    });
+    expect(result.FICBOOK_ENABLED).toBe(true);
+    expect(result.FICBOOK_HEADLESS).toBe(true);
+    expect(result.FICBOOK_MAX_SEARCH_PAGES).toBe(10);
+    expect(result.FICBOOK_MAX_CHAPTERS).toBe(40);
+    expect(() => validateEnvironment({
+      DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
+      FICBOOK_MAX_SEARCH_PAGES: '0',
+    })).toThrow('FICBOOK_MAX_SEARCH_PAGES');
+  });
+
   it('rejects a missing database URL with an actionable error', () => {
     expect(() => validateEnvironment({})).toThrow('DATABASE_URL');
   });
