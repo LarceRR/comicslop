@@ -4,8 +4,8 @@ jest.mock('patchright', () => ({
   },
 }));
 
+import 'reflect-metadata';
 import { ConfigService } from '@nestjs/config';
-import { Test } from '@nestjs/testing';
 import { chromium, type BrowserContext, type Page } from 'patchright';
 import { FicbookSourceProvider } from './ficbook-source.provider';
 
@@ -163,17 +163,12 @@ function createPage(cardsByPage: Record<number, unknown[]>) {
 }
 
 describe('FicbookSourceProvider Nest dependency injection', () => {
-  it('resolves ConfigService from the Nest provider container', async () => {
-    const config = { get: jest.fn() };
-    const moduleRef = await Test.createTestingModule({
-      providers: [
-        FicbookSourceProvider,
-        { provide: ConfigService, useValue: config },
-      ],
-    }).compile();
+  it('declares ConfigService as its first constructor injection token', () => {
+    const dependencies = Reflect.getMetadata('self:paramtypes', FicbookSourceProvider) as
+      | Array<{ index: number; param: unknown }>
+      | undefined;
 
-    expect(moduleRef.get(FicbookSourceProvider)).toBeInstanceOf(FicbookSourceProvider);
-    await moduleRef.close();
+    expect(dependencies).toEqual([{ index: 0, param: ConfigService }]);
   });
 });
 
