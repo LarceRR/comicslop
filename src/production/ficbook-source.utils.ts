@@ -12,6 +12,17 @@ export const ficbookSearchInputSchema = z.object({
 
 export type FicbookSearchInput = z.infer<typeof ficbookSearchInputSchema>;
 
+export const ficbookRandomInputSchema = z.object({
+  sizeCategories: z.array(z.enum(FICBOOK_SIZE_CATEGORIES)).max(4).default([]),
+  includeTags: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
+  excludeTags: z.array(z.string().trim().min(1).max(80)).max(50).default([]),
+});
+
+export interface FicbookRandomResult {
+  item: FicbookWork;
+  stats: { attempts: number; skippedByExcludedTags: number; skippedByOtherFilters: number };
+}
+
 export interface FicbookWork {
   id: string;
   title: string;

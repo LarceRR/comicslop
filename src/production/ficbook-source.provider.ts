@@ -14,10 +14,12 @@ import { resolve } from 'node:path';
 import { chromium, type BrowserContext, type Page } from 'patchright';
 import {
   ficbookSearchInputSchema,
+  ficbookRandomInputSchema,
   getFicbookFilterRejection,
   getFicbookSizeCategory,
   isFicbookWorkId,
   type FicbookImportedWork,
+  type FicbookRandomResult,
   type FicbookSearchResult,
   type FicbookWork,
 } from './ficbook-source.utils';
@@ -165,6 +167,80 @@ export class FicbookSourceProvider implements OnModuleDestroy {
           hasMore: pagesScanned >= maxPages && result.size < parsed.data.limit,
         },
       };
+    });
+  }
+
+  async randomWork(input: unknown): Promise<FicbookRandomResult> {
+    if (!this.config.get<boolean>('FICBOOK_ENABLED', true)) {
+      throw new ServiceUnavailableException('Ficbook source is disabled by FICBOOK_ENABLED=false');
+    }
+
+    const parsed = ficbookRandomInputSchema.safeParse(input);
+    if (!parsed.success) {
+      throw new BadRequestException({
+        message: 'Некорректные фильтры случайного фанфика Ficbook',
+        errors: parsed.error.issues.map((issue) => ({
+          field: issue.path.join('.'),
+          message: issue.message,
+        })),
+      });
+    }
+
+    return this.withExclusiveBrowser(async () => {
+      const browserPage = await this.getPage();
+      const maxAttempts = 10;
+      let skippedByExcludedTags = 0;
+      let skippedByOtherFilters = 0;
+
+      for (let attempts = 1; attempts <= maxAttempts; attempts += 1) {
+        await this.openPage(browserPage, '/');
+
+        const searchBox = browserPage.getByRole('searchbox').first();
+        if (!(await searchBox.count().catch(() => 0))) {
+          throw new ServiceUnavailableException('На главной Ficbook не найдено поле поиска.');
+        }
+
+        await searchBox.click();
+        const randomLink = browserPage.getByRole('link', { name: /Случайная работа/i });
+        try {
+          await randomLink.waitFor({ state: 'visible', timeout: 15_000 });
+          await randomLink.click();
+          await browserPage.waitForLoadState('domcontentloaded');
+          await browserPage.waitForLoadState('networkidle', { timeout: 20_000 }).catch(() => undefined);
+        } catch (error) {
+          throw new ServiceUnavailableException(
+            'Не удалось открыть «Случайную работу» на Ficbook: ' +
+              (error instanceof Error ? error.message.slice(0, 180) : 'ошибка перехода'),
+          );
+        }
+
+        this.assertFicbookUrl(browserPage.url());
+        await this.assertNoChallenge(browserPage);
+
+        const match = new URL(browserPage.url()).pathname.match(/^\/readfic\/(\d+)(?:\/\d+)?\/?$/);
+        if (!match?.[1]) {
+          throw new ServiceUnavailableException(
+            'Ссылка «Случайная работа» не открыла страницу фанфика. Возможно, Ficbook изменил механизм случайного выбора.',
+          );
+        }
+
+        const work = await this.readWorkMetadata(browserPage, match[1]);
+        const rejection = getFicbookFilterRejection(work, parsed.data);
+        if (!rejection) {
+          return {
+            item: work,
+            stats: { attempts, skippedByExcludedTags, skippedByOtherFilters },
+          };
+        }
+        if (rejection === 'excluded_tag') skippedByExcludedTags += 1;
+        else skippedByOtherFilters += 1;
+      }
+
+      throw new ConflictException(
+        'За ' + maxAttempts + ' попыток Ficbook не выдал случайную работу, подходящую под фильтры. ' +
+          'Исключено по нежелательным меткам: ' + skippedByExcludedTags +
+          '; по другим фильтрам: ' + skippedByOtherFilters + '. Ослабь фильтры и повтори.',
+      );
     });
   }
 

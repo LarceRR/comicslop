@@ -52,6 +52,11 @@ export class ProductionController {
     return this.ficbookSource.search(body);
   }
 
+  @Post('sources/ficbook/random')
+  randomFicbook(@Body() body: unknown) {
+    return this.ficbookSource.randomWork(body);
+  }
+
   @Post('runs')
   create(
     @Body() body: { brief?: unknown; textProvider?: unknown; textModel?: unknown; storySource?: unknown },

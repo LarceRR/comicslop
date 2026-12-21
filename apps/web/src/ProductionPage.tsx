@@ -13,6 +13,10 @@ type TextModel = { id: string; name: string };
 type TextModelPage = { models: TextModel[]; nextPage: string | null };
 type StorySourceMode = 'manual' | 'ficbook';
 type FicbookWork = Data & { id: string; title: string; url: string; author: string | null; sizeCategory: string | null; tags: string[] };
+type FicbookRandomResponse = {
+  item: FicbookWork;
+  stats: { attempts: number; skippedByExcludedTags: number; skippedByOtherFilters: number };
+};
 type FicbookSearchResponse = {
   items: FicbookWork[];
   stats: { pagesScanned: number; cardsScanned: number; skippedByExcludedTags: number; skippedByOtherFilters: number; duplicates: number; hasMore: boolean };
@@ -85,6 +89,7 @@ export function ProductionPage() {
   const [ficbookIncludeTags, setFicbookIncludeTags] = useState<string[]>([]);
   const [ficbookSizeCategories, setFicbookSizeCategories] = useState<string[]>([]);
   const [selectedFicbookId, setSelectedFicbookId] = useState('');
+  const [randomFicbook, setRandomFicbook] = useState<FicbookWork | null>(null);
   const [textProvider, setTextProvider] = useState<TextProvider>('openrouter');
   const [textModel, setTextModel] = useState('');
   const [modelSearch, setModelSearch] = useState('');
@@ -158,6 +163,23 @@ export function ProductionPage() {
     },
   });
   const selectedFicbook = ficbookSearch.data?.items.find((item) => item.id === selectedFicbookId) ?? null;
+  const ficbookRandom = useMutation({
+    mutationFn: () => api<FicbookRandomResponse>('/api/v1/production/sources/ficbook/random', {
+      method: 'POST',
+      body: JSON.stringify({
+        excludeTags: ficbookExcludeTags,
+        includeTags: ficbookIncludeTags,
+        sizeCategories: ficbookSizeCategories,
+      }),
+    }),
+    onSuccess: (result) => {
+      setRandomFicbook(result.item);
+      setSelectedFicbookId(result.item.id);
+      messageApi.success(`Случайный фанфик выбран за ${result.stats.attempts} попыток`);
+    },
+  });
+  const selectedFicbookWork = selectedFicbook ??
+    (randomFicbook?.id === selectedFicbookId ? randomFicbook : null);
   const generationBrief = sourceMode === 'ficbook' ? sourceBrief : brief;
 
   const create = useMutation({
@@ -300,7 +322,11 @@ export function ProductionPage() {
                 onChange={(event) => setFicbookQuery(event.target.value)}
                 placeholder="Поисковый запрос на Ficbook"
                 maxLength={200}
-                onPressEnter={() => ficbookSearch.mutate()}
+                onPressEnter={() => {
+                  setRandomFicbook(null);
+                  ficbookRandom.reset();
+                  ficbookSearch.mutate();
+                }}
               />
               <Row gutter={[8, 8]} style={{ marginTop: 8 }}>
                 <Col xs={24} md={12}>
@@ -337,20 +363,45 @@ export function ProductionPage() {
                   />
                 </Col>
                 <Col xs={24}>
-                  <Button
-                    type="default"
-                    onClick={() => {
-                      setSelectedFicbookId('');
-                      ficbookSearch.mutate();
-                    }}
-                    loading={ficbookSearch.isPending}
-                    disabled={ficbookQuery.trim().length < 2}
-                  >
-                    Найти фанфики
-                  </Button>
+                  <Space wrap>
+                    <Button
+                      type="default"
+                      onClick={() => {
+                        setSelectedFicbookId('');
+                        setRandomFicbook(null);
+                        ficbookRandom.reset();
+                        ficbookSearch.mutate();
+                      }}
+                      loading={ficbookSearch.isPending}
+                      disabled={ficbookQuery.trim().length < 2 || ficbookRandom.isPending}
+                    >
+                      Найти фанфики
+                    </Button>
+                    <Button
+                      type="primary"
+                      onClick={() => {
+                        setSelectedFicbookId('');
+                        setRandomFicbook(null);
+                        ficbookSearch.reset();
+                        ficbookRandom.mutate();
+                      }}
+                      loading={ficbookRandom.isPending}
+                      disabled={ficbookSearch.isPending}
+                    >
+                      Случайный фанфик
+                    </Button>
+                  </Space>
                 </Col>
               </Row>
               {ficbookSearch.isError && <Alert type="error" showIcon message="Не удалось выполнить поиск Ficbook" description={String(ficbookSearch.error)} style={{ marginTop: 10 }}/>}
+              {ficbookRandom.isError && <Alert type="error" showIcon message="Не удалось получить случайный фанфик" description={String(ficbookRandom.error)} style={{ marginTop: 10 }}/>}
+              {ficbookRandom.data && <Alert
+                type="info"
+                showIcon
+                style={{ marginTop: 10 }}
+                message={`Случайный фанфик выбран за ${ficbookRandom.data.stats.attempts} попыток`}
+                description={`Пропущено по исключённым меткам: ${ficbookRandom.data.stats.skippedByExcludedTags}; по другим фильтрам: ${ficbookRandom.data.stats.skippedByOtherFilters}.`}
+              />}
               {ficbookSearch.data && <>
                 <Alert
                   type={ficbookSearch.data.items.length ? 'info' : 'warning'}
@@ -371,13 +422,15 @@ export function ProductionPage() {
                     label: [item.title, item.author, item.sizeCategory].filter(Boolean).join(' · '),
                   }))}
                 />}
-                {selectedFicbook && <Card size="small" style={{ marginTop: 10 }} title={selectedFicbook.title}>
-                  <Typography.Text type="secondary">Автор: {selectedFicbook.author || 'не указан'} · {selectedFicbook.sizeCategory || 'размер не определён'}</Typography.Text>
-                  <div style={{ marginTop: 8 }}>
-                    {(selectedFicbook.tags ?? []).map((tag) => <Tag key={tag}>{tag}</Tag>)}
-                  </div>
-                </Card>}
+
               </>}
+              {selectedFicbookWork && <Card size="small" style={{ marginTop: 10 }} title={selectedFicbookWork.title}>
+                <Typography.Text type="secondary">Автор: {selectedFicbookWork.author || 'не указан'} · {selectedFicbookWork.sizeCategory || 'размер не определён'}</Typography.Text>
+                <div style={{ marginTop: 8 }}>
+                  {(selectedFicbookWork.tags ?? []).map((tag) => <Tag key={tag}>{tag}</Tag>)}
+                </div>
+                <Typography.Link href={selectedFicbookWork.url} target="_blank" rel="noreferrer">Открыть на Ficbook</Typography.Link>
+              </Card>}
             </>}
             <Typography.Text strong>{sourceMode === 'ficbook' ? 'Инструкции по адаптации' : 'Описание темы'}</Typography.Text>
             <Input.TextArea

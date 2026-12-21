@@ -311,3 +311,83 @@ describe('FicbookSourceProvider search pagination', () => {
     await provider.onModuleDestroy();
   });
 });
+
+
+describe('FicbookSourceProvider random work', () => {
+  const launch = chromium.launchPersistentContext as jest.Mock;
+
+  beforeEach(() => {
+    launch.mockReset();
+  });
+
+  it('uses Ficbook’s random-work link and retries works rejected by the supplied filters', async () => {
+    let currentUrl = 'about:blank';
+    let randomSelection = 0;
+    const searchBox = { click: jest.fn(async () => undefined), count: jest.fn(async () => 1) };
+    const randomLink = {
+      waitFor: jest.fn(async () => undefined),
+      click: jest.fn(async () => {
+        randomSelection += 1;
+        currentUrl = `https://ficbook.net/readfic/${randomSelection === 1 ? '101' : '202'}`;
+      }),
+    };
+    const page = {
+      isClosed: () => false,
+      url: () => currentUrl,
+      title: async () => 'Ficbook',
+      goto: jest.fn(async (url: string) => {
+        currentUrl = url;
+        return { status: () => 200 };
+      }),
+      waitForLoadState: jest.fn(async () => undefined),
+      getByRole: jest.fn((role: string, options?: { name?: RegExp }) => {
+        if (role === 'searchbox') return { first: () => searchBox };
+        if (role === 'link' && options?.name?.test('Случайная работа')) return randomLink;
+        return { first: () => ({ count: async () => 0 }) };
+      }),
+      locator: jest.fn(() => ({ count: async () => 0 })),
+      evaluate: jest.fn(async () => {
+        const excluded = currentUrl.endsWith('/101');
+        return {
+          title: excluded ? 'Excluded work' : 'Allowed work',
+          author: 'Author',
+          fandoms: [],
+          pairings: null,
+          size: 'Мини',
+          tags: excluded ? ['Инцест'] : ['Драма'],
+          genre: null,
+          rating: 'R',
+          status: 'Завершён',
+        };
+      }),
+    } as unknown as Page;
+    const context = {
+      pages: () => [page],
+      newPage: jest.fn(async () => page),
+      on: jest.fn(),
+      close: jest.fn(async () => undefined),
+    } as unknown as BrowserContext;
+    launch.mockResolvedValue(context);
+    const configValues: Record<string, unknown> = {
+      FICBOOK_ENABLED: true,
+      FICBOOK_PROFILE_DIR: '/tmp/comicslop-ficbook-random-test',
+      FICBOOK_HEADLESS: true,
+      FICBOOK_MIN_REQUEST_INTERVAL_MS: 0,
+    };
+    const config = { get: (key: string, fallback?: unknown) => configValues[key] ?? fallback } as never;
+    const provider = new FicbookSourceProvider(config);
+
+    const result = await provider.randomWork({
+      excludeTags: ['Инцест'],
+      sizeCategories: ['Мини'],
+    });
+
+    expect(result.item.id).toBe('202');
+    expect(result.item.title).toBe('Allowed work');
+    expect(result.stats).toEqual({ attempts: 2, skippedByExcludedTags: 1, skippedByOtherFilters: 0 });
+    expect(searchBox.click).toHaveBeenCalledTimes(2);
+    expect(randomLink.click).toHaveBeenCalledTimes(2);
+    expect(page.goto).toHaveBeenCalledWith('https://ficbook.net/', expect.any(Object));
+    await provider.onModuleDestroy();
+  });
+});
