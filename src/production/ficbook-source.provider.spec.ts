@@ -87,10 +87,10 @@ function createImportPage(confirmAge: boolean, confirmationLabel = 'Да, мне
       if (selector.includes('#part_content')) return { first: () => contentLocator };
       return {
         first: () => ({
-          count: async () => 0,
+          count: async (): Promise<number> => 0,
           waitFor: jest.fn(async () => undefined),
-          innerText: async () => '',
-          textContent: async () => '',
+          innerText: async (): Promise<string> => '',
+          textContent: async (): Promise<string> => '',
         }),
         count: async () => 0,
       };
@@ -311,7 +311,6 @@ describe('FicbookSourceProvider search pagination', () => {
     await provider.onModuleDestroy();
   });
 });
-
 
 describe('FicbookSourceProvider random work', () => {
   const launch = chromium.launchPersistentContext as jest.Mock;
