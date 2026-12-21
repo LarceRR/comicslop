@@ -13,6 +13,8 @@ flowchart TD
   API --> PROD[Production pipeline]
   API --> SOCIAL[Social connections]
   API --> MEDIA[Media service]
+  PROD --> FICBOOK[Ficbook source adapter]
+  FICBOOK --> FICBOOKNET[Ficbook.net]
   PROD --> PG[(PostgreSQL)]
   PROD --> OUTBOX[Durable outbox]
   OUTBOX --> REDIS[(Redis / BullMQ)]
@@ -35,7 +37,7 @@ flowchart TD
 | Config        | Startup validation and optional provider settings                                                                   |
 | Owner         | Password verification, hashed session tokens, HttpOnly cookie and revocation                                        |
 | Social        | Owner-bound one-time OAuth state, encrypted tokens, scopes, expiry, disconnect and reauthorization                  |
-| Production    | Generation runs, stage history, deterministic story QA, provider adapters and content assembly                      |
+| Production    | Generation runs, Ficbook source import, stage history, deterministic story QA, provider adapters and content assembly |
 | Scheduler     | Owner timezone, active days, time window, daily quota and pause/resume                                              |
 | Media         | Image signature/dimension validation, ordered assets, private retrieval, signed public URLs and local/R2 storage    |
 | Publication   | Distribution fan-out, destination state machine, attempts, idempotency, retries and ambiguous-result reconciliation |
@@ -78,9 +80,15 @@ sequenceDiagram
 - Social tokens are authenticated-encrypted at rest. Raw tokens and OAuth query values are excluded from request logs.
 - Missing external credentials do not prevent mock-mode startup, migrations or deterministic CI.
 
+## Ficbook source flow
+
+Ficbook is an input adapter, separate from text-generation and image-generation providers. The owner searches with include/exclude-tag and size filters; the provider scans a bounded number of pages and rejects works with any excluded tag. A selected work ID is stored in `generation_runs.input`. The worker imports its chapters once, persists the bounded full text as a run checkpoint, and passes it to the idea stage. The AI stages derive a high-level plot summary and create an original comic adaptation. Source text is omitted from request logs and API run serialization.
+
+The browser profile is stored outside the repository. The provider respects a minimum navigation interval and reports Cloudflare or age-confirmation challenges; it does not solve or bypass them.
+
 ## Dependency direction
 
-Controllers translate HTTP requests. Application services own orchestration and state transitions. Provider HTTP details remain in adapters. PostgreSQL owns durable state; BullMQ is only an execution mechanism. Do not add a user/workspace tenancy abstraction.
+Controllers translate HTTP requests. Application services own orchestration and state transitions. Ficbook is a source adapter; text and image model integrations remain generation providers. Provider HTTP/browser details remain in adapters. PostgreSQL owns durable state; BullMQ is only an execution mechanism. Do not add a user/workspace tenancy abstraction.
 
 ## Deployment assumptions
 

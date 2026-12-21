@@ -15,6 +15,7 @@ import {
 import { OwnerSessionGuard } from '../owner/owner-session.guard';
 import { ProductionService } from './production.service';
 import { TextModelsService } from './text-models.service';
+import { FicbookSourceProvider } from './ficbook-source.provider';
 
 @Controller('production')
 @UseGuards(OwnerSessionGuard)
@@ -22,6 +23,7 @@ export class ProductionController {
   constructor(
     @Inject(ProductionService) private readonly production: ProductionService,
     @Inject(TextModelsService) private readonly textModels: TextModelsService,
+    @Inject(FicbookSourceProvider) private readonly ficbookSource: FicbookSourceProvider,
   ) {}
 
   @Get('pipeline-settings')
@@ -45,16 +47,26 @@ export class ProductionController {
     return this.textModels.list(provider, search);
   }
 
+  @Post('sources/ficbook/search')
+  searchFicbook(@Body() body: unknown) {
+    return this.ficbookSource.search(body);
+  }
+
+  @Post('sources/ficbook/random')
+  randomFicbook(@Body() body: unknown) {
+    return this.ficbookSource.randomWork(body);
+  }
+
   @Post('runs')
   create(
-    @Body() body: { brief?: unknown; textProvider?: unknown; textModel?: unknown },
+    @Body() body: { brief?: unknown; textProvider?: unknown; textModel?: unknown; storySource?: unknown },
     @Headers('idempotency-key') idempotencyKey: string | undefined,
   ) {
     return this.production.createRun(
       typeof body.brief === 'string' ? body.brief : '',
       idempotencyKey ?? '',
       false,
-      { textProvider: body.textProvider, textModel: body.textModel },
+      { textProvider: body.textProvider, textModel: body.textModel, storySource: body.storySource },
     );
   }
 

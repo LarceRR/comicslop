@@ -11,6 +11,7 @@ One owner operates the control panel and connects one Instagram professional acc
 - Owner password login and revocable HttpOnly session cookie.
 - OAuth state bound to the owner session and provider; encrypted social credentials and connection lifecycle.
 - Provider-based comic generation pipeline with free OpenRouter text models by default, optional Replicate text models, and Kling Image 4.0 panel generation.
+- Ficbook story-source adapter with tag exclusions/inclusions, bounded multi-page search, chapter import and source-aware comic adaptation.
 - Structured story schema, deterministic continuity/consent checks, critique/revision stage and visual completeness gate.
 - PostgreSQL-backed daily quota (default four, owner IANA timezone), scheduling settings and pause/resume.
 - Durable DB outbox + BullMQ workers, bounded retry handling and worker recovery.
@@ -43,23 +44,13 @@ The API binds to 127.0.0.1 by default. Do not expose it publicly without HTTPS, 
 
 - Login: POST /api/v1/owner/session with the owner password; the API sets an HttpOnly session cookie.
 - Start OAuth: POST /api/v1/connections/{vk|instagram}/oauth/start.
-- Create a generation: POST /api/v1/production/runs with an Idempotency-Key header and a brief of 10–5000 characters.
+- Search Ficbook sources: POST /api/v1/production/sources/ficbook/search with query and optional include/exclude tags and size filters.
+- Create a generation: POST /api/v1/production/runs with an Idempotency-Key header and a brief of 10–5000 characters. For a Ficbook adaptation, include `storySource: { type: 'ficbook', workId: '<id>' }`.
 - Inspect runs: GET /api/v1/production/runs and GET /api/v1/production/runs/:id.
 - Manage schedule: GET/PATCH /api/v1/production/schedule.
 - Inspect distributions and retry/reconcile individual deliveries under /api/v1/publications.
 
 All control-plane endpoints except health and signed public media require the owner session.
-
-## Ficbook browser API
-
-This optional local tool uses Playwright-controlled Chromium to read Ficbook's rendered public pages. It does not call Ficbook's internal API and returns work metadata and links, not chapter text.
-
-1. Install project dependencies with `npm install`.
-2. Install Chromium with `npx playwright install chromium`.
-3. Start the API with `npm run ficbook:api`.
-4. Open `http://127.0.0.1:8787/` for the endpoint list.
-
-Endpoints include `GET /api/v1/search?q=Гарри%20Поттер`, `GET /api/v1/random`, `GET /api/v1/random?q=Гарри%20Поттер`, and `GET /api/v1/fics/{fic-id}`. Search accepts `page` and `limit` parameters; query-based random chooses from the first search page. The server binds to localhost and runs Chromium headlessly by default; set `FICBOOK_API_PORT` to change the port or `FICBOOK_HEADLESS=false` to show Chromium for debugging. If Ficbook blocks automated access, the API reports an error instead of bypassing its checks.
 
 ## Quality commands
 

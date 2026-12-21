@@ -8,6 +8,11 @@ export const comicIdeaSchema = z.object({
   conflict: z.string().min(12).max(1000),
   coreMessage: z.string().min(8).max(800),
   sharePotential: z.string().min(8).max(800),
+  sourceSummary: z.string().max(8000).optional(),
+});
+
+export const comicIdeaSourceSchema = comicIdeaSchema.extend({
+  sourceSummary: z.string().min(80).max(8000),
 });
 
 export const comicCharacterSchema = z.object({

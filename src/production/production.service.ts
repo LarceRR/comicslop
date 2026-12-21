@@ -4,6 +4,8 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
+  ServiceUnavailableException,
   HttpException,
   HttpStatus,
 } from '@nestjs/common';
@@ -22,6 +24,7 @@ import {
 import type {
   ComicDraft,
   ComicIdea,
+  GenerationPromptContext,
   ComicStory,
   EditorialReview,
   ImageGenerationProvider,
@@ -32,6 +35,8 @@ import type {
   TextProviderId,
 } from './production.types';
 import { StoryQualityService } from './story-quality.service';
+import { FicbookSourceProvider } from './ficbook-source.provider';
+import { isFicbookWorkId, type FicbookImportedWork } from './ficbook-source.utils';
 
 interface ScheduleSettingsRow {
   timezone: string;
@@ -49,6 +54,7 @@ interface GenerationRunRow {
   brief: string;
   text_provider: TextProviderId;
   text_model: string | null;
+  input: Record<string, unknown> | null;
   idea: ComicIdea | null;
   story_draft: ComicDraft | null;
   editorial_review: EditorialReview | null;
@@ -79,10 +85,11 @@ interface GenerationStageCallbacks {
 }
 
 const RUN_COLUMNS = `id, request_key, quota_date, quota_consumed, status, current_stage, brief,
-  text_provider, text_model,
+  text_provider, text_model, input - 'storySourceText' AS input,
   idea, story_draft, editorial_review, image_prompts, story, diagnostics, images_approved,
   pause_requested, pause_reason, content_item_id, error_message, retry_count, next_retry_at,
   created_at, started_at, completed_at, updated_at`;
+const RUN_COLUMNS_WITH_INPUT = RUN_COLUMNS.replace("input - 'storySourceText' AS input", 'input');
 
 function toIso(value: Date | string | null): string | null {
   if (value === null) return null;
@@ -140,13 +147,14 @@ export class ProductionService {
     @Inject(MediaService) private readonly media: MediaService,
     @Inject(StoryQualityService) private readonly quality: StoryQualityService,
     @Inject(ConfigService) private readonly config: ConfigService,
+    @Optional() @Inject(FicbookSourceProvider) private readonly ficbook?: FicbookSourceProvider,
   ) {}
 
   async createRun(
     brief: string,
     idempotencyKey: string,
     scheduled = false,
-    selection: { textProvider?: unknown; textModel?: unknown } = {},
+    selection: { textProvider?: unknown; textModel?: unknown; storySource?: unknown } = {},
   ) {
     if (typeof brief !== 'string' || brief.trim().length < 10 || brief.trim().length > 5000) {
       throw new BadRequestException('Comic brief must contain between 10 and 5000 characters');
@@ -171,6 +179,18 @@ export class ProductionService {
     }
     if (textProvider === 'openrouter' && textModel && !textModel.endsWith(':free')) {
       throw new BadRequestException('Only free OpenRouter models can be selected');
+    }
+
+    let storySource: { type: 'ficbook'; workId: string } | null = null;
+    if (selection.storySource !== undefined && selection.storySource !== null) {
+      if (
+        !isRecord(selection.storySource) ||
+        selection.storySource.type !== 'ficbook' ||
+        !isFicbookWorkId(selection.storySource.workId)
+      ) {
+        throw new BadRequestException('storySource must contain type=ficbook and a valid Ficbook workId');
+      }
+      storySource = { type: 'ficbook', workId: selection.storySource.workId };
     }
 
     const client = await this.database.connect();
@@ -198,6 +218,15 @@ export class ProductionService {
         ) {
           throw new ConflictException('Idempotency-Key was already used with a different brief or generation settings');
         }
+        const storedSource = isRecord(existing.rows[0].input?.storySource)
+          ? existing.rows[0].input.storySource
+          : null;
+        const storedWorkId = storedSource && typeof storedSource.workId === 'string'
+          ? storedSource.workId
+          : null;
+        if (storedWorkId !== (storySource?.workId ?? null)) {
+          throw new ConflictException('Idempotency-Key was already used with a different story source');
+        }
         await client.query('COMMIT');
         return { skipped: false, reused: true, run: this.serializeRun(existing.rows[0]) };
       }
@@ -223,7 +252,10 @@ export class ProductionService {
           idempotencyKey,
           quotaDate,
           brief.trim(),
-          JSON.stringify({ source: scheduled ? 'schedule' : 'manual' }),
+          JSON.stringify({
+            source: scheduled ? 'schedule' : storySource ? 'ficbook' : 'manual',
+            ...(storySource ? { storySource } : {}),
+          }),
           textProvider,
           textModel,
         ],
@@ -237,7 +269,8 @@ export class ProductionService {
       );
       await this.audit(client, 'generation.created', run.id, {
         status: 'queued',
-        source: scheduled ? 'schedule' : 'manual',
+        source: scheduled ? 'schedule' : storySource ? 'ficbook' : 'manual',
+        ...(storySource ? { storySource } : {}),
         textProvider,
         textModel,
       });
@@ -497,7 +530,7 @@ export class ProductionService {
     const claimed = await this.database.query<GenerationRunRow>(
       `UPDATE generation_runs SET status = 'running', next_retry_at = NULL, started_at = COALESCE(started_at, now()),
          pause_requested = false, updated_at = now()
-       WHERE id = $1 AND status = 'queued' RETURNING ${RUN_COLUMNS}`,
+       WHERE id = $1 AND status = 'queued' RETURNING ${RUN_COLUMNS_WITH_INPUT}`,
       [runId],
     );
     const run = claimed.rows[0];
@@ -521,6 +554,55 @@ export class ProductionService {
         await this.pauseAt(runId, 'pipeline_disabled:idea_generation');
         return;
       }
+      let sourceText: string | undefined;
+      let sourceMetadata: GenerationPromptContext['storySource'];
+      const sourceDescriptor = isRecord(run.input?.storySource) ? run.input.storySource : null;
+      if (!idea && sourceDescriptor) {
+        if (sourceDescriptor.type !== 'ficbook' || !isFicbookWorkId(sourceDescriptor.workId)) {
+          throw new BadRequestException('Stored Ficbook source reference is invalid');
+        }
+        const storedText = run.input?.storySourceText;
+        const storedMetadata = run.input?.storySourceMetadata;
+        if (typeof storedText === 'string' && storedText.trim()) {
+          sourceText = storedText;
+          if (isRecord(storedMetadata) && storedMetadata.type === 'ficbook') {
+            sourceMetadata = storedMetadata as unknown as NonNullable<GenerationPromptContext['storySource']>;
+          }
+        }
+
+        if (!sourceText || !sourceMetadata) {
+          const ficbookProvider = this.ficbook;
+          if (!ficbookProvider) {
+            throw new ServiceUnavailableException('Ficbook source provider is not available');
+          }
+          const workId = sourceDescriptor.workId;
+          const imported = await this.runStage<FicbookImportedWork>(
+            runId,
+            'ficbook_source_import',
+            'ficbook',
+            { workId },
+            async () => ficbookProvider.importWork(workId),
+          );
+          sourceText = imported.fullText;
+          sourceMetadata = {
+            type: 'ficbook',
+            workId,
+            title: imported.title,
+            author: imported.author,
+            fandoms: imported.fandoms,
+            tags: imported.tags,
+            chaptersCount: imported.chapters.length,
+          };
+          await this.database.query(
+            'UPDATE generation_runs SET input = input || $2::jsonb, updated_at = now() WHERE id = $1',
+            [runId, JSON.stringify({
+              storySourceText: sourceText,
+              storySourceMetadata: sourceMetadata,
+            })],
+          );
+        }
+      }
+
       if (!idea) {
         idea = await this.runStage(
           runId,
@@ -533,6 +615,7 @@ export class ProductionService {
             textProvider: run.text_provider,
             textModel: run.text_model,
             ...callbacks,
+            ...(sourceText && sourceMetadata ? { sourceText, storySource: sourceMetadata } : {}),
           }),
           run.text_model,
         );
@@ -889,6 +972,16 @@ export class ProductionService {
   }
 
   private stageOutput(value: unknown): unknown {
+    if (isRecord(value) && typeof value.fullText === 'string') {
+      return {
+        title: value.title,
+        author: value.author,
+        chapterCount: Array.isArray(value.chapters) ? value.chapters.length : 0,
+        totalWords: value.totalWords,
+        totalCharacters: value.totalCharacters,
+        textPersistedOnRun: true,
+      };
+    }
     if (typeof value === 'object' && value !== null && 'title' in value && 'slides' in value) {
       const story = value as { title: string; slides: unknown[] };
       return { title: story.title, slideCount: story.slides.length };
@@ -919,6 +1012,13 @@ export class ProductionService {
       requestKey: run.request_key,
       textProvider: run.text_provider,
       textModel: run.text_model,
+      storySource: isRecord(run.input?.storySource)
+        ? {
+            type: 'ficbook',
+            workId: String(run.input.storySource.workId ?? ''),
+            title: isRecord(run.input.storySourceMetadata) ? run.input.storySourceMetadata.title ?? null : null,
+          }
+        : null,
       quotaDate: run.quota_date,
       quotaConsumed: run.quota_consumed,
       status: run.status,

@@ -15,6 +15,46 @@ describe('validateEnvironment', () => {
     expect(result.OPENROUTER_TEXT_MODEL).toBe('meta-llama/llama-3.3-70b-instruct:free');
     expect(result.REPLICATE_IMAGE_MODEL).toBe('kwaivgi/kling-v4-image');
     expect(result.REPLICATE_IMAGE_RESOLUTION).toBe('2k');
+    expect(result.FICBOOK_ENABLED).toBe(true);
+    expect(result.FICBOOK_CONFIRM_AGE_18_PLUS).toBe(false);
+    expect(result.FICBOOK_HEADLESS).toBe(true);
+    expect(result.FICBOOK_PROFILE_DIR).toBe('./var/ficbook-profile');
+    expect(result.FICBOOK_MIN_REQUEST_INTERVAL_MS).toBe(3_000);
+    expect(result.FICBOOK_MAX_SEARCH_PAGES).toBe(10);
+    expect(result.FICBOOK_MAX_CHAPTERS).toBe(40);
+    expect(result.FICBOOK_MAX_STORY_CHARS).toBe(120_000);
+  });
+
+
+  it('applies Ficbook source defaults and validates its browser limits', () => {
+    const result = validateEnvironment({
+      DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
+    });
+    expect(result.FICBOOK_ENABLED).toBe(true);
+    expect(result.FICBOOK_HEADLESS).toBe(true);
+    expect(result.FICBOOK_MAX_SEARCH_PAGES).toBe(10);
+    expect(result.FICBOOK_MAX_CHAPTERS).toBe(40);
+    const disabled = validateEnvironment({
+      DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
+      FICBOOK_ENABLED: 'false',
+      FICBOOK_HEADLESS: 'false',
+      FICBOOK_CONFIRM_AGE_18_PLUS: 'true',
+    });
+    expect(disabled.FICBOOK_ENABLED).toBe(false);
+    expect(disabled.FICBOOK_HEADLESS).toBe(false);
+    expect(disabled.FICBOOK_CONFIRM_AGE_18_PLUS).toBe(true);
+    expect(() => validateEnvironment({
+      DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
+      FICBOOK_MAX_CHAPTERS: '0',
+    })).toThrow('FICBOOK_MAX_CHAPTERS');
+    expect(() => validateEnvironment({
+      DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
+      FICBOOK_MAX_STORY_CHARS: '79',
+    })).toThrow('FICBOOK_MAX_STORY_CHARS');
+    expect(() => validateEnvironment({
+      DATABASE_URL: 'postgresql://comicslop:comicslop@localhost:5432/comicslop',
+      FICBOOK_MAX_SEARCH_PAGES: '0',
+    })).toThrow('FICBOOK_MAX_SEARCH_PAGES');
   });
 
   it('rejects a missing database URL with an actionable error', () => {

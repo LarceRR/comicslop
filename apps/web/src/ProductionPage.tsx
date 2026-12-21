@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Badge, Button, Card, Col, Descriptions, Divider, Empty, Image, Input, Popconfirm, Rate, Row, Select, Space, Spin, Steps, Switch, Table, Tag, Timeline, Typography, message } from 'antd';
+import { Alert, Badge, Button, Card, Col, Descriptions, Divider, Empty, Image, Input, Popconfirm, Rate, Radio, Row, Select, Space, Spin, Steps, Switch, Table, Tag, Timeline, Typography, message } from 'antd';
 import { api } from './api';
 
 type Data = Record<string, unknown>;
@@ -11,6 +11,16 @@ type Content = Data & { id: string; title: string; rating?: number | null; ratin
 type TextProvider = 'replicate' | 'openrouter';
 type TextModel = { id: string; name: string };
 type TextModelPage = { models: TextModel[]; nextPage: string | null };
+type StorySourceMode = 'manual' | 'ficbook';
+type FicbookWork = Data & { id: string; title: string; url: string; author: string | null; sizeCategory: string | null; tags: string[] };
+type FicbookRandomResponse = {
+  item: FicbookWork;
+  stats: { attempts: number; skippedByExcludedTags: number; skippedByOtherFilters: number };
+};
+type FicbookSearchResponse = {
+  items: FicbookWork[];
+  stats: { pagesScanned: number; cardsScanned: number; skippedByExcludedTags: number; skippedByOtherFilters: number; duplicates: number; hasMore: boolean };
+};
 
 const definitions: Array<{ id: StageId; label: string; role: string; description: string }> = [
   { id: 'idea_generation', label: '1. Идея', role: 'Idea Generator', description: 'Придумывает оригинальную жизненную социальную тему.' },
@@ -72,6 +82,14 @@ export function ProductionPage() {
   const client = useQueryClient();
   const [selectedId, setSelectedId] = useState('');
   const [brief, setBrief] = useState('Придумай случайную оригинальную социальную историю с сильным эмоциональным эффектом. Самостоятельно выбери жизненную тему, конфликт и тон.');
+  const [sourceMode, setSourceMode] = useState<StorySourceMode>('manual');
+  const [sourceBrief, setSourceBrief] = useState('Адаптируй сюжет фанфика в комикс. Сохрани важных персонажей, их отношения, место действия, ключевые события, центральный конфликт и эмоциональную дугу. Сожми историю до 3–6 слайдов, а реплики сформулируй своими словами.');
+  const [ficbookQuery, setFicbookQuery] = useState('');
+  const [ficbookExcludeTags, setFicbookExcludeTags] = useState<string[]>([]);
+  const [ficbookIncludeTags, setFicbookIncludeTags] = useState<string[]>([]);
+  const [ficbookSizeCategories, setFicbookSizeCategories] = useState<string[]>([]);
+  const [selectedFicbookId, setSelectedFicbookId] = useState('');
+  const [randomFicbook, setRandomFicbook] = useState<FicbookWork | null>(null);
   const [textProvider, setTextProvider] = useState<TextProvider>('openrouter');
   const [textModel, setTextModel] = useState('');
   const [modelSearch, setModelSearch] = useState('');
@@ -129,8 +147,54 @@ export function ProductionPage() {
       client.invalidateQueries({ queryKey: ['production-content', contentId] }),
     ]);
   };
+  const ficbookSearch = useMutation({
+    mutationFn: () => api<FicbookSearchResponse>('/api/v1/production/sources/ficbook/search', {
+      method: 'POST',
+      body: JSON.stringify({
+        query: ficbookQuery,
+        limit: 10,
+        excludeTags: ficbookExcludeTags,
+        includeTags: ficbookIncludeTags,
+        sizeCategories: ficbookSizeCategories,
+      }),
+    }),
+    onSuccess: (result) => {
+      setSelectedFicbookId(result.items[0]?.id ?? '');
+    },
+  });
+  const selectedFicbook = ficbookSearch.data?.items.find((item) => item.id === selectedFicbookId) ?? null;
+  const ficbookRandom = useMutation({
+    mutationFn: () => api<FicbookRandomResponse>('/api/v1/production/sources/ficbook/random', {
+      method: 'POST',
+      body: JSON.stringify({
+        excludeTags: ficbookExcludeTags,
+        includeTags: ficbookIncludeTags,
+        sizeCategories: ficbookSizeCategories,
+      }),
+    }),
+    onSuccess: (result) => {
+      setRandomFicbook(result.item);
+      setSelectedFicbookId(result.item.id);
+      messageApi.success(`Случайный фанфик выбран за ${result.stats.attempts} попыток`);
+    },
+  });
+  const selectedFicbookWork = selectedFicbook ??
+    (randomFicbook?.id === selectedFicbookId ? randomFicbook : null);
+  const generationBrief = sourceMode === 'ficbook' ? sourceBrief : brief;
+
   const create = useMutation({
-    mutationFn: () => api<Data>('/api/v1/production/runs', { method: 'POST', headers: { 'Idempotency-Key': 'crm-' + crypto.randomUUID() }, body: JSON.stringify({ brief, textProvider, textModel }) }),
+    mutationFn: () => api<Data>('/api/v1/production/runs', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'crm-' + crypto.randomUUID() },
+      body: JSON.stringify({
+        brief: generationBrief,
+        textProvider,
+        textModel,
+        ...(sourceMode === 'ficbook' && selectedFicbookId
+          ? { storySource: { type: 'ficbook', workId: selectedFicbookId } }
+          : {}),
+      }),
+    }),
     onSuccess: async (result) => {
       const row = object(result.run);
       if (typeof row.id === 'string') setSelectedId(row.id);
@@ -166,6 +230,7 @@ export function ProductionPage() {
   const scores = object(review.scores);
   const stages = array(detail.data?.stages);
   const prompts = array(run?.imagePrompts);
+  const storySource = object(run?.storySource);
   const assets = array(content.data?.slides);
   const awaiting = run?.status === 'awaiting_approval';
   const paused = run?.status === 'paused';
@@ -232,7 +297,148 @@ export function ProductionPage() {
         </Col>
         <Col xs={24} xl={14}>
           <Card title="Новый запуск" size="small">
-            <Input.TextArea value={brief} onChange={(event) => setBrief(event.target.value)} autoSize={{ minRows: 2, maxRows: 4 }}/>
+            <Space style={{ marginBottom: 12 }} wrap>
+              <Typography.Text strong>Источник сюжета</Typography.Text>
+              <Radio.Group
+                value={sourceMode}
+                optionType="button"
+                buttonStyle="solid"
+                onChange={(event) => {
+                  setSourceMode(event.target.value as StorySourceMode);
+                  setSelectedFicbookId('');
+                }}
+                options={[
+                  { label: 'Своя тема', value: 'manual' },
+                  { label: 'Взять из Ficbook', value: 'ficbook' },
+                ]}
+              />
+            </Space>
+            {sourceMode === 'ficbook' && <>
+              <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
+                Поиск просматривает следующие страницы, пока не найдёт до 10 подходящих работ. Любой исключённый тег отбрасывает работу целиком.
+              </Typography.Paragraph>
+              <Input
+                value={ficbookQuery}
+                onChange={(event) => setFicbookQuery(event.target.value)}
+                placeholder="Поисковый запрос на Ficbook"
+                maxLength={200}
+                onPressEnter={() => {
+                  setRandomFicbook(null);
+                  ficbookRandom.reset();
+                  ficbookSearch.mutate();
+                }}
+              />
+              <Row gutter={[8, 8]} style={{ marginTop: 8 }}>
+                <Col xs={24} md={12}>
+                  <Typography.Text type="secondary">Исключить метки</Typography.Text>
+                  <Select
+                    mode="tags"
+                    style={{ width: '100%' }}
+                    value={ficbookExcludeTags}
+                    onChange={setFicbookExcludeTags}
+                    tokenSeparators={[',']}
+                    placeholder="Например: инцест, насилие"
+                  />
+                </Col>
+                <Col xs={24} md={12}>
+                  <Typography.Text type="secondary">Обязательные метки</Typography.Text>
+                  <Select
+                    mode="tags"
+                    style={{ width: '100%' }}
+                    value={ficbookIncludeTags}
+                    onChange={setFicbookIncludeTags}
+                    tokenSeparators={[',']}
+                    placeholder="Все указанные метки должны быть у работы"
+                  />
+                </Col>
+                <Col xs={24}>
+                  <Typography.Text type="secondary">Размер фанфика</Typography.Text>
+                  <Select
+                    mode="multiple"
+                    style={{ width: '100%' }}
+                    value={ficbookSizeCategories}
+                    onChange={setFicbookSizeCategories}
+                    placeholder="Все размерности"
+                    options={['Драббл', 'Мини', 'Миди', 'Макси'].map((value) => ({ value, label: value }))}
+                  />
+                </Col>
+                <Col xs={24}>
+                  <Space wrap>
+                    <Button
+                      type="default"
+                      onClick={() => {
+                        setSelectedFicbookId('');
+                        setRandomFicbook(null);
+                        ficbookRandom.reset();
+                        ficbookSearch.mutate();
+                      }}
+                      loading={ficbookSearch.isPending}
+                      disabled={ficbookQuery.trim().length < 2 || ficbookRandom.isPending}
+                    >
+                      Найти фанфики
+                    </Button>
+                    <Button
+                      type="primary"
+                      onClick={() => {
+                        setSelectedFicbookId('');
+                        setRandomFicbook(null);
+                        ficbookSearch.reset();
+                        ficbookRandom.mutate();
+                      }}
+                      loading={ficbookRandom.isPending}
+                      disabled={ficbookSearch.isPending}
+                    >
+                      Случайный фанфик
+                    </Button>
+                  </Space>
+                </Col>
+              </Row>
+              {ficbookSearch.isError && <Alert type="error" showIcon message="Не удалось выполнить поиск Ficbook" description={String(ficbookSearch.error)} style={{ marginTop: 10 }}/>}
+              {ficbookRandom.isError && <Alert type="error" showIcon message="Не удалось получить случайный фанфик" description={String(ficbookRandom.error)} style={{ marginTop: 10 }}/>}
+              {ficbookRandom.data && <Alert
+                type="info"
+                showIcon
+                style={{ marginTop: 10 }}
+                message={`Случайный фанфик выбран за ${ficbookRandom.data.stats.attempts} попыток`}
+                description={`Пропущено по исключённым меткам: ${ficbookRandom.data.stats.skippedByExcludedTags}; по другим фильтрам: ${ficbookRandom.data.stats.skippedByOtherFilters}.`}
+              />}
+              {ficbookSearch.data && <>
+                <Alert
+                  type={ficbookSearch.data.items.length ? 'info' : 'warning'}
+                  showIcon
+                  style={{ marginTop: 10 }}
+                  message={`Просмотрено страниц: ${ficbookSearch.data.stats.pagesScanned}; карточек: ${ficbookSearch.data.stats.cardsScanned}; пропущено по исключённым тегам: ${ficbookSearch.data.stats.skippedByExcludedTags}; по другим фильтрам: ${ficbookSearch.data.stats.skippedByOtherFilters}.`}
+                  description={ficbookSearch.data.stats.hasMore ? 'Лимит страниц достигнут до получения нужного количества результатов. Уточни запрос или фильтры.' : undefined}
+                />
+                {ficbookSearch.data.items.length > 0 && <Select
+                  style={{ width: '100%', marginTop: 10 }}
+                  value={selectedFicbookId || undefined}
+                  placeholder="Выбери фанфик"
+                  optionFilterProp="label"
+                  showSearch
+                  onChange={setSelectedFicbookId}
+                  options={ficbookSearch.data.items.map((item) => ({
+                    value: item.id,
+                    label: [item.title, item.author, item.sizeCategory].filter(Boolean).join(' · '),
+                  }))}
+                />}
+
+              </>}
+              {selectedFicbookWork && <Card size="small" style={{ marginTop: 10 }} title={selectedFicbookWork.title}>
+                <Typography.Text type="secondary">Автор: {selectedFicbookWork.author || 'не указан'} · {selectedFicbookWork.sizeCategory || 'размер не определён'}</Typography.Text>
+                <div style={{ marginTop: 8 }}>
+                  {(selectedFicbookWork.tags ?? []).map((tag) => <Tag key={tag}>{tag}</Tag>)}
+                </div>
+                <Typography.Link href={selectedFicbookWork.url} target="_blank" rel="noreferrer">Открыть на Ficbook</Typography.Link>
+              </Card>}
+            </>}
+            <Typography.Text strong>{sourceMode === 'ficbook' ? 'Инструкции по адаптации' : 'Описание темы'}</Typography.Text>
+            <Input.TextArea
+              value={generationBrief}
+              onChange={(event) => sourceMode === 'ficbook' ? setSourceBrief(event.target.value) : setBrief(event.target.value)}
+              autoSize={{ minRows: 2, maxRows: 4 }}
+              style={{ marginTop: 6 }}
+            />
             <div className="generation-create-controls">
               <Typography.Text type="secondary">Генерация изображений начнётся только после твоего подтверждения.</Typography.Text>
               <Typography.Text type="secondary">Поиск моделей обращается напрямую к каталогам Replicate и OpenRouter. Для поиска Replicate введи хотя бы 2 символа.</Typography.Text>
@@ -255,7 +461,14 @@ export function ProductionPage() {
                     setModelSearch('');
                   }}
                 />
-                <Button type="primary" onClick={() => create.mutate()} disabled={brief.trim().length < 10 || !textModel} loading={create.isPending}>Создать запуск</Button>
+                <Button
+                  type="primary"
+                  onClick={() => create.mutate()}
+                  disabled={generationBrief.trim().length < 10 || !textModel || (sourceMode === 'ficbook' && !selectedFicbookId)}
+                  loading={create.isPending}
+                >
+                  Создать запуск
+                </Button>
               </div>
             </div>
             {(replicateModels.isError || openRouterModels.isError) && <Alert type="warning" showIcon message="Не удалось загрузить список моделей" description={[replicateModels.error, openRouterModels.error].filter(Boolean).map(String).join(' · ')} style={{ marginTop: 10 }}/>}
@@ -295,6 +508,9 @@ export function ProductionPage() {
               {canCancel && <Popconfirm title="Отменить запуск?" onConfirm={() => command.mutate('cancel')}><Button danger>Отменить</Button></Popconfirm>}
             </Space>}>
               <Typography.Paragraph type="secondary">Создан: {date(run?.createdAt)} · Начат: {date(run?.startedAt)}</Typography.Paragraph>
+              {storySource.type === 'ficbook' && <Typography.Paragraph type="secondary">
+                Источник сюжета: Ficbook · {text(storySource.title, String(storySource.workId ?? ''))}
+              </Typography.Paragraph>}
               {typeof run?.pauseReason === 'string' && <Alert type="warning" message="Запуск приостановлен" description={run.pauseReason} style={{ marginBottom: 12 }}/>}
               {typeof run?.error === 'string' && <Alert type="error" message={run.error} style={{ marginBottom: 12 }}/>}
               {awaiting && <Alert type="success" message="Сценарий ждёт твоего подтверждения" description="Проверь идею, сюжет и промпты. Kling ещё не запускался." style={{ marginBottom: 12 }}/>}

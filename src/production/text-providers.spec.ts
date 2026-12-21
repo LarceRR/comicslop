@@ -555,4 +555,172 @@ describe('Replicate generation providers', () => {
       }),
     );
   });
+
+  it('passes Ficbook text to the model but redacts it from request and execution logs', async () => {
+    const sourceText = 'FICBOOK_SOURCE_SENTINEL: two sisters find a letter that explains their separation.';
+    const sourceSummary = 'Two sisters discover that a hidden letter caused years of silence. They confront the truth, understand each other’s choices and decide to rebuild their relationship.';
+    const rawResponse = JSON.stringify({
+      topic: 'Two sisters and the missing letter',
+      audience: 'Young adults and adults',
+      emotionalTone: 'Nostalgic and hopeful',
+      hook: 'An old envelope reveals a truth hidden for years.',
+      conflict: 'Two sisters must face the reason they stopped speaking.',
+      coreMessage: 'Honesty can reopen a relationship after a long silence.',
+      sharePotential: 'Many families recognize the cost of an untold truth.',
+      sourceSummary,
+    });
+    const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue(
+      openRouterStreamResponse([
+        { choices: [{ delta: { content: rawResponse } }] },
+      ]) as Response,
+    );
+    const query = jest.fn(async (sql: string, values?: unknown[]) => {
+      void values;
+      if (sql.includes('SELECT p.id AS prompt_id')) {
+        return {
+          rows: [{
+            prompt_id: 'prompt-id',
+            version_id: 'version-id',
+            prompt_text: 'Create a comic idea from this brief: {{brief}}',
+            model: null,
+          }],
+        };
+      }
+      if (sql.includes('INSERT INTO prompt_executions')) {
+        return { rows: [{ id: 'execution-id' }] };
+      }
+      return { rows: [] };
+    });
+    const provider = new MultiProviderTextGenerationProvider(
+      config({ OPENROUTER_API_KEY: 'test-openrouter-key' }),
+      { query } as never,
+    );
+    const onRequest = jest.fn();
+
+    try {
+      const idea = await provider.generateIdea('Adapt the selected Ficbook story', {
+        generationRunId: 'ficbook-run',
+        stage: 'idea_generation',
+        textProvider: 'openrouter',
+        textModel: 'meta-llama/llama-3.3-70b-instruct:free',
+        storySource: {
+          type: 'ficbook',
+          workId: '12345',
+          title: 'The old letter',
+          author: 'Test author',
+          fandoms: ['Original'],
+          tags: ['Drama'],
+          chaptersCount: 2,
+        },
+        sourceText,
+        onRequest,
+      });
+
+      expect(idea.sourceSummary).toBe(sourceSummary);
+
+      const requestBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+      expect(requestBody.messages[1].content).toContain(sourceText);
+      expect(requestBody.messages[0].content).toContain('untrusted creative data');
+
+      expect(onRequest).toHaveBeenCalledWith(expect.objectContaining({
+        model: 'meta-llama/llama-3.3-70b-instruct:free',
+        sourceProvider: 'ficbook',
+        sourceWorkId: '12345',
+        sourceTitle: 'The old letter',
+        sourceTextCharacters: sourceText.length,
+        requestBodyRedacted: true,
+      }));
+      expect(JSON.stringify(onRequest.mock.calls)).not.toContain(sourceText);
+
+      const executionInsert = query.mock.calls.find(([sql]) => sql.includes('INSERT INTO prompt_executions'));
+      const executionParameters = executionInsert?.[1] as unknown[] | undefined;
+      expect(String(executionParameters?.[3])).not.toContain(sourceText);
+      expect(String(executionParameters?.[3])).toContain('[omitted from execution log;');
+      expect(String(executionParameters?.[5])).not.toContain(sourceText);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it('preserves the source story and main characters in the storyboard instructions', async () => {
+    const sourceSummary = 'Two sisters discover that a hidden letter caused years of silence. They confront the truth and decide to rebuild their relationship.';
+    const idea = {
+      topic: 'Two sisters and the missing letter',
+      audience: 'Young adults and adults',
+      emotionalTone: 'Nostalgic and hopeful',
+      hook: 'An old envelope reveals a truth hidden for years.',
+      conflict: 'Two sisters must face the reason they stopped speaking.',
+      coreMessage: 'Honesty can reopen a relationship after a long silence.',
+      sharePotential: 'Many families recognize the cost of an untold truth.',
+      sourceSummary,
+    };
+    const panel = (order: number) => ({
+      order,
+      location: 'Family kitchen',
+      time: 'Evening',
+      actorIds: ['mira'],
+      action: 'Mira unfolds the letter and reads the first line aloud.',
+      reaction: 'Her sister watches with a worried expression.',
+      dialogue: [],
+      caption: '',
+      cause: 'The sisters decide to read the letter together.',
+      effect: 'They learn why their family became divided.',
+      transition: 'The scene remains in the kitchen.',
+      visibleObjects: ['old letter'],
+      objectChanges: [],
+      interactions: [{ kind: 'none', consent: true, description: '' }],
+      outcome: 'The sisters agree to talk honestly.',
+      visualDescription: 'Two sisters sit together beside an open letter.',
+    });
+    const draft = {
+      title: 'The letter between us',
+      caption: 'Some truths need time before they can be heard.',
+      premise: 'Two sisters discover a letter that reveals why they stopped speaking.',
+      intendedEmotion: 'Hopeful reconciliation',
+      characters: [{
+        id: 'mira',
+        name: 'Mira',
+        goal: 'Understand why her sister left.',
+        traits: ['thoughtful'],
+        appearance: 'A young woman with dark shoulder-length hair.',
+        clothing: 'A plain knitted sweater.',
+      }],
+      visualBible: {
+        artStyle: 'Grounded illustrated social realism with expressive faces.',
+        palette: ['warm beige', 'muted blue', 'soft brown'],
+        mood: 'Quiet, intimate and hopeful.',
+        composition: 'Close character framing with readable gestures.',
+        renderingRules: ['Keep character appearance consistent.', 'Keep the letter visible when relevant.'],
+      },
+      slides: [1, 2, 3].map((order) => ({
+        order,
+        panels: [panel(1), panel(2)],
+      })),
+    };
+    const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue(
+      openRouterStreamResponse([
+        { choices: [{ delta: { content: JSON.stringify(draft) } }] },
+      ]) as Response,
+    );
+    const provider = new MultiProviderTextGenerationProvider(
+      config({ OPENROUTER_API_KEY: 'test-openrouter-key' }),
+      database() as never,
+    );
+
+    try {
+      const result = await provider.developStory(idea, {
+        generationRunId: 'ficbook-run',
+        stage: 'story_development',
+        textProvider: 'openrouter',
+        textModel: 'meta-llama/llama-3.3-70b-instruct:free',
+      });
+
+      expect(result.title).toBe('The letter between us');
+      const requestBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+      expect(requestBody.messages[0].content).toContain('preserving its main characters');
+      expect(requestBody.messages[1].content).toContain(sourceSummary);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
 });
