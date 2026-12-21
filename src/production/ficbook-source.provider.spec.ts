@@ -164,11 +164,11 @@ function createPage(cardsByPage: Record<number, unknown[]>) {
 
 describe('FicbookSourceProvider Nest dependency injection', () => {
   it('declares ConfigService as its first constructor injection token', () => {
-    const dependencies = Reflect.getMetadata('self:paramtypes', FicbookSourceProvider) as
-      | Array<{ index: number; param: unknown }>
+    const dependencies = Reflect.getMetadata('design:paramtypes', FicbookSourceProvider) as
+      | unknown[]
       | undefined;
 
-    expect(dependencies).toEqual([{ index: 0, param: ConfigService }]);
+    expect(dependencies).toEqual([ConfigService]);
   });
 });
 
@@ -233,7 +233,7 @@ describe('FicbookSourceProvider age warning', () => {
     } as never;
     const provider = new FicbookSourceProvider(config);
 
-    await expect(provider.importWork('12345')).rejects.toThrow('подтверждающая кнопка');
+    await expect(provider.importWork('12345')).rejects.toThrow('кнопка «Да, мне есть 18» не найдена');
     expect(fixture.confirmation.click).not.toHaveBeenCalled();
     expect(fixture.getChapterTextReads()).toBe(0);
     await provider.onModuleDestroy();
